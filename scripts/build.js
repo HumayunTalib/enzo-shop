@@ -86,6 +86,9 @@ const video = (v, cls = '') => `<video${cls ? ` class="${cls}"` : ''} src="${v.s
 
 const qualities = [...new Set(products.map(p => p.quality))].map(name => ({ name, url: `/collections/${slugify(name)}/`, items: products.filter(p => p.quality === name) }));
 
+// a page per colour, for colours with more than one fabric
+const colours = [...new Set(products.map(p => p.colour))].map(c => ({ colour: c, name: `${c} unstitched fabric`, url: `/collections/${slugify(c)}-unstitched-fabric/`, items: products.filter(p => p.colour === c) })).filter(c => c.items.length > 1);
+
 /* ---------- page shell ---------- */
 const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -96,13 +99,17 @@ const company = [['About', '/pages/about/'], ['Payment & delivery', '/pages/paym
 const menu = [['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ['Contact', '/pages/contact/']];
 const links = l => l.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('');
 const org = { '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': S.site + '/#store', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'], hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' } };
-const about = name => (S.collections && S.collections[name]) || {};
+const about = name => {
+  const c = colours.find(x => x.name === name);
+  return c ? { title: `${c.colour} Unstitched Fabric for Men`, intro: `Men's unstitched fabric in ${c.colour.toLowerCase()}: ${c.items.map(p => `${p.article} (${p.finish ? p.finish.toLowerCase() : p.quality})`).join(' and ')}.` } : (S.collections && S.collections[name]) || {};
+};
 const crumbLd = list => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: list.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: S.site + u })) });
 const crumbs = list => `<nav class="muted crumbs" aria-label="Breadcrumb">${list.map(([name, u], i) => i < list.length - 1 ? `<a href="${u}">${esc(name)}</a> / ` : `<span aria-current="page">${esc(name)}</span>`).join('')}</nav>`;
 const faq = [
   ['Is the fabric stitched?', 'No. You receive unstitched fabric, ready for your tailor.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
+  ['How much fabric do I need?', 'It depends on your size and the cut. Use our <a href="https://enzolhr.com/journal/shalwar-kameez-fabric-quantity.html">fabric quantity guide</a>, then ask us for the piece length.'],
   ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.']
 ];
 const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`;
@@ -170,11 +177,11 @@ page({
   body: `<section class="hero"><picture><source media="(min-width:900px)" srcset="/img/hero.webp"><img src="/img/hero-m.webp" alt="${esc(S.hero.image_alt)}" width="800" height="1000" fetchpriority="high"></picture>
 <div class="hero-t"><p>${esc(S.hero.label)}</p><h1>${esc(S.hero.headline)}</h1><a class="btn light" href="${S.hero.link}">${esc(S.hero.button)}</a></div></section>
 ${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a href="${q.url}">View all ${q.items.length}</a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
-<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>${faqHtml}`
+<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>${colours.length ? `<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="chips">${links(colours.map(c => [c.name, c.url]))}</ul></section>` : ''}${faqHtml}`
 });
 
 /* ---------- collections ---------- */
-[{ name: 'Shop all', url: '/collections/all/', items: products }, ...qualities].forEach(q => page({
+[{ name: 'Shop all', url: '/collections/all/', items: products }, ...qualities, ...colours].forEach(q => page({
   url: q.url, title: about(q.name).title || `${q.name} fabric`, desc: `${about(q.name).intro || q.name + ' fabric from ENZO Textiles.'} From ${money(Math.min(...q.items.map(p => p.price_pkr)))}.`,
   schema: [crumbLd([['Shop', '/'], [q.name, q.url]]), { '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: q.items.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${S.site}/products/${p.slug}/` })) }],
   body: `<section class="wrap sec">${crumbs([['Shop', '/'], [q.name, q.url]])}<h1 class="h big-h">${esc(q.name)}</h1>${about(q.name).intro ? `<p class="intro">${esc(about(q.name).intro)}</p>` : ''}<p class="muted">${q.items.length} ${q.items.length === 1 ? 'piece' : 'pieces'}</p><ul class="grid4">${q.items.map((p, i) => card(p, i < 2)).join('')}</ul></section>${faqHtml}`
@@ -194,7 +201,7 @@ products.forEach(p => {
 <div class="info">${crumbs([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]])}<h1 class="h big-h">${esc(p.title)}</h1><p class="price">${money(p.price_pkr)} <span class="badge in" data-status="${p.slug}">${label[p.status]}</span></p>
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
-<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
+<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>
 <button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
 <a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>
 <p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen.</p></div></section>
