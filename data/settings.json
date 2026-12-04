@@ -15,6 +15,23 @@
     "account_no": "",
     "iban": ""
   },
+  "collections": {
+    "Shop all": {
+      "title": "Shop All Men's Fabric",
+      "intro": "Men's unstitched fabric, sold by the whole piece. Pick a colour, reserve it on WhatsApp and pay once we confirm."
+    },
+    "Ayrish": {
+      "title": "Ayrish Unstitched Fabric for Men",
+      "kind": "matte men's unstitched fabric for shalwar kameez",
+      "intro": "Matte men's fabric for shalwar kameez, in black and navy. Sold unstitched."
+    },
+    "PV Blend": {
+      "title": "PV Blend Unstitched Suiting for Men",
+      "kind": "men's unstitched PV blend suiting fabric",
+      "material": "Polyester-viscose blend",
+      "intro": "Polyester-viscose suiting with a crisp drape and easy care. Sold unstitched, by the whole piece."
+    }
+  },
   "announcements": [
     "Ayrish is here, in black and navy",
     "Reserve online, pay by Raast",

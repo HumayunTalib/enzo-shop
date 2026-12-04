@@ -66,6 +66,12 @@ body { background: #fff; line-height: 1.55; }
 .film video { width: 100%; height: auto; aspect-ratio: 4/5; object-fit: cover; object-position: 50% 20%; margin-bottom: 10px; background: theme('colors.ink'); }
 .gal img:only-child { flex-basis: 100%; }
 .info { min-width: 0; }
+.crumbs { font-size: 14px; margin-bottom: 10px; }
+.crumbs a { text-decoration: underline; text-underline-offset: 3px; }
+.intro { max-width: 60ch; margin: 10px 0; }
+.faq details { border-bottom: 1px solid theme('colors.line'); }
+.faq summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+.faq details p { padding-bottom: 14px; }
 .info .price { font-size: 20px; font-weight: 600; margin: 10px 0 14px; }
 .info dl { margin: 18px 0; border-top: 1px solid theme('colors.line'); }
 .info dl div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid theme('colors.line'); }

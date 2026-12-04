@@ -32,3 +32,11 @@ jobs:
           path: dist
       - id: deploy
         uses: actions/deploy-pages@v4
+      - name: Tell Bing and other IndexNow search engines about the update
+        continue-on-error: true
+        run: |
+          node -e "
+          const fs = require('fs');
+          const urlList = [...fs.readFileSync('dist/sitemap.xml', 'utf8').matchAll(/<loc>([^<]+)/g)].map(m => m[1]);
+          fetch('https://api.indexnow.org/indexnow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: 'shop.enzolhr.com', key: '57037333fb72e7f67e49ad4c93b3b472', urlList }) }).then(r => console.log('IndexNow', r.status));
+          "

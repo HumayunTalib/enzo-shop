@@ -11,4 +11,9 @@ const raw = path.join(__dirname, '../images/raw'), dest = path.join(__dirname, '
       await sharp(path.join(raw, slug, f)).rotate().resize({ width: w, height: w * 1.25, fit: 'cover' }).webp({ quality: 78 }).toFile(path.join(dest, slug, `${i + 1}${end}.webp`));
     console.log(`${slug}: ${files.length} photo(s)`);
   }
+  // square JPG shown when a product link is shared on WhatsApp or Instagram
+  for (const slug of fs.readdirSync(dest)) {
+    const first = path.join(dest, slug, '1.webp');
+    if (fs.existsSync(first)) await sharp(first).resize({ width: 1000, height: 1000, fit: 'cover', position: 'top' }).jpeg({ quality: 80 }).toFile(path.join(dest, slug, 'og.jpg'));
+  }
 })();
