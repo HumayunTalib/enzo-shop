@@ -9,6 +9,12 @@
     "account_title": "",
     "raast_id": ""
   },
+  "bank": {
+    "name": "Meezan Bank",
+    "account_title": "Humayun Talib",
+    "account_no": "",
+    "iban": ""
+  },
   "announcements": [
     "Ayrish is here, in black and navy",
     "Reserve online, pay by Raast",

@@ -20,10 +20,23 @@ products.forEach((p, i) => {
   if (!/^#[0-9a-f]{6}$/i.test(p.colour_hex || '')) problems.push(`${who}: colour_hex must look like #1F2F63`);
   if (!(Number(p.price_pkr) > 0)) problems.push(`${who}: price_pkr must be a number above 0`);
   if (!['available', 'reserved', 'sold'].includes(p.status)) problems.push(`${who}: status must be available, reserved or sold`);
+  if (p.pieces != null && !(Number.isInteger(p.pieces) && p.pieces > 0)) problems.push(`${who}: pieces must be a whole number above 0, or left out`);
   if (seen.has(p.slug)) problems.push(`${who}: slug is used twice`);
   seen.add(p.slug);
 });
 if (problems.length) { console.error('Fix data/products.json:\n- ' + problems.join('\n- ')); process.exit(1); }
+
+/* ---------- bank details: a mistyped IBAN must never reach a customer ---------- */
+const bank = { ...S.bank };
+bank.iban = String(bank.iban || '').replace(/\s/g, '').toUpperCase();
+bank.account_no = String(bank.account_no || '').replace(/\s/g, '');
+if (bank.iban) {
+  const digits = (bank.iban.slice(4) + bank.iban.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55);
+  const ok = /^PK\d{2}[A-Z]{4}\d{16}$/.test(bank.iban) && BigInt(digits) % 97n === 1n;
+  if (!ok || (bank.account_no && !bank.iban.endsWith(bank.account_no))) { console.error('Fix data/settings.json: the bank IBAN is mistyped or does not match the account number.'); process.exit(1); }
+}
+const bankRows = bank.iban || bank.account_no ? [['Bank', bank.name], ['Account title', bank.account_title], ['Account no', bank.account_no], ['IBAN', bank.iban]].filter(r => r[1]) : [];
+const payBy = bankRows.length ? 'Raast or bank transfer' : 'Raast';
 
 /* ---------- helpers ---------- */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -158,7 +171,7 @@ ${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h"
 products.forEach(p => {
   const url = `/products/${p.slug}/`;
   const same = products.filter(x => x.article && x.article === p.article);
-  const rows = [['Quality', p.quality], ['Colour', p.colour], p.finish ? ['Finish', p.finish] : null, p.length_m ? ['Piece length', p.length_m + ' m'] : null, ['Code', p.code]].filter(Boolean);
+  const rows = [['Quality', p.quality], ['Colour', p.colour], p.finish ? ['Finish', p.finish] : null, p.length_m ? ['Piece length', p.length_m + ' m'] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
   page({
     url, title: `${p.title}, ${p.quality}`, desc: `${p.description} ${money(p.price_pkr)}. Reserve online, pay by Raast.`, image: p.images[0].src,
     schema: [{ '@context': 'https://schema.org', '@type': 'Product', name: p.title, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
@@ -169,14 +182,14 @@ ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
 <button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
 <a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>
-<p class="note">Payment is by Raast. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen.</p></div></section>`
+<p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen.</p></div></section>`
   });
 });
 
 /* ---------- bag ---------- */
 page({
   url: '/bag/', index: false, title: 'Reserve your pieces', desc: 'Reserve your fabric and pay by Raast.',
-  body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1><div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}"><div data-bag></div>
+  body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1><div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}" data-pay-by="${payBy}" data-bank="${esc(JSON.stringify(bankRows))}"><div data-bag></div>
 <form id="reserve" hidden novalidate><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>City<input name="city" autocomplete="address-level2" maxlength="60" required></label>
 <fieldset><legend>How will you get it?</legend><label><input type="radio" name="get" value="Delivery" checked> Delivery</label><label><input type="radio" name="get" value="Pickup"> Pickup in Lahore</label></fieldset>
 <p class="err" role="alert"></p><button class="btn">Reserve on WhatsApp</button><p class="note">This opens WhatsApp with your request filled in. Press send there so we receive it.</p></form></div><noscript>Please <a href="https://wa.me/${S.whatsapp}">message us on WhatsApp</a> to reserve.</noscript></section>`
@@ -185,7 +198,7 @@ page({
 /* ---------- info pages ---------- */
 const text = (slug, title, desc, html) => page({ url: `/pages/${slug}/`, title, desc, body: `<article class="wrap sec narrow prose"><h1 class="h big-h">${title}</h1>\n<!-- REVIEW -->\n${html}</article>` });
 text('about', 'About', 'ENZO Textiles sells finished fabric by the whole piece.', '<p>ENZO Textiles is a fabric company in Lahore, Pakistan. This shop sells finished fabric by the whole piece, so each piece goes to one buyer.</p><p>Buying in bulk? Visit <a href="https://enzolhr.com/">enzolhr.com</a>.</p>');
-text('payment-delivery', 'Payment & delivery', 'How to pay by Raast and receive your fabric.', `<h2>Payment</h2><p>We accept Raast transfers only. Send your reservation on WhatsApp and wait for us to confirm the piece. Then transfer the full amount and send us the screenshot.</p><p>We hold a confirmed piece for ${S.hold_hours} hours. If it is not paid for by then, it goes back on sale.</p><h2>Delivery and pickup</h2><p>We arrange delivery or pickup in Lahore after your payment is confirmed. Any courier charge is agreed with you on WhatsApp before dispatch.</p>`);
+text('payment-delivery', 'Payment & delivery', 'How to pay by Raast and receive your fabric.', `<h2>Payment</h2><p>We accept payment by ${payBy} only. Send your reservation on WhatsApp and wait for us to confirm the piece. Then transfer the full amount and send us the screenshot.</p>${bankRows.length ? `<ul class="bank">${bankRows.map(([a, b]) => `<li>${a}: <b>${esc(b)}</b></li>`).join('')}</ul>` : ''}<p>We hold a confirmed piece for ${S.hold_hours} hours. If it is not paid for by then, it goes back on sale.</p><h2>Delivery and pickup</h2><p>We arrange delivery or pickup in Lahore after your payment is confirmed. Any courier charge is agreed with you on WhatsApp before dispatch.</p>`);
 text('returns', 'Returns', 'What to do if there is a problem with your fabric.', '<p>If your piece is damaged or is not the one you reserved, send us photos on WhatsApp before you cut, wash or stitch it. We will agree a replacement or refund with you.</p><p>Not sure about a colour? Ask us for more photos before you pay.</p>');
 text('privacy', 'Privacy', 'What this shop does with your details.', '<p>Your bag is saved on your own device. Your name, phone and city are put into a WhatsApp message, and reach us only when you send it. We use them to handle your order.</p><p>This site uses no advertising or tracking cookies.</p>');
 text('terms', 'Terms', 'Terms for reserving and buying fabric.', `<p>A piece is reserved once we confirm it on WhatsApp, and sold once we confirm your payment. If two people ask for the same piece, the first confirmed request gets it.</p><p>Prices are in Pakistani rupees for the whole piece. Pieces are not cut.</p>`);

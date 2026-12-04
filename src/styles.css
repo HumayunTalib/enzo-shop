@@ -119,6 +119,8 @@ fieldset label { font-weight: 400; margin-bottom: 8px; }
 .err { color: theme('colors.navy'); font-weight: 700; min-height: 28px; }
 .steps { display: grid; gap: 20px; margin: 20px 0; list-style: decimal; padding-left: 22px; }
 .steps b { display: block; }
+.bank { list-style: none; margin: 10px 0; padding: 0; overflow-wrap: anywhere; }
+.bank b { display: inline; }
 .ref { font-size: 28px; font-weight: 800; color: theme('colors.navy'); }
 .prose p, .prose h2 { margin-top: 14px; }
 .prose h2 { font-weight: 700; font-size: 20px; margin-top: 28px; }

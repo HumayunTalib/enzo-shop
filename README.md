@@ -32,6 +32,8 @@ Edit `hero` and `film` in `data/settings.json`. The banner pictures are `static/
 
 - Prices: `price_pkr` in `data/products.json`.
 - Raast: `raast` in [data/settings.json](data/settings.json). While it is blank, customers are told you will send the details on WhatsApp.
+- Bank account: `bank` in the same file. It is shown once `iban` or `account_no` is filled in. A mistyped IBAN stops the build.
+- Stock count: add `"pieces": 4` to a product to show "In stock: 4 pieces". Use the real number and update it after each sale.
 - Announcements, phone and Instagram: also in `data/settings.json`.
 
 ## Work on it locally
