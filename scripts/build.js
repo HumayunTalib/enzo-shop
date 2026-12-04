@@ -1,0 +1,197 @@
+/* Builds the static shop into dist/ from data/products.json and data/settings.json. */
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const at = (...p) => path.join(root, ...p);
+const readJson = f => {
+  try { return JSON.parse(fs.readFileSync(at('data', f), 'utf8')); }
+  catch (e) { console.error(`data/${f} is not valid JSON: ${e.message}`); process.exit(1); }
+};
+const S = readJson('settings.json');
+const products = readJson('products.json');
+
+/* ---------- check the data, so a typo never reaches the live shop ---------- */
+const problems = [];
+const seen = new Set();
+products.forEach((p, i) => {
+  const who = p.title || `item ${i + 1}`;
+  ['code', 'slug', 'title', 'quality', 'colour', 'colour_hex'].forEach(k => { if (!p[k]) problems.push(`${who}: "${k}" is missing`); });
+  if (!/^[a-z0-9-]+$/.test(p.slug || '')) problems.push(`${who}: slug may only use a-z, 0-9 and -`);
+  if (!/^#[0-9a-f]{6}$/i.test(p.colour_hex || '')) problems.push(`${who}: colour_hex must look like #1F2F63`);
+  if (!(Number(p.price_pkr) > 0)) problems.push(`${who}: price_pkr must be a number above 0`);
+  if (!['available', 'reserved', 'sold'].includes(p.status)) problems.push(`${who}: status must be available, reserved or sold`);
+  if (seen.has(p.slug)) problems.push(`${who}: slug is used twice`);
+  seen.add(p.slug);
+});
+if (problems.length) { console.error('Fix data/products.json:\n- ' + problems.join('\n- ')); process.exit(1); }
+
+/* ---------- helpers ---------- */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const money = n => 'PKR ' + Number(n).toLocaleString('en-US');
+const label = { available: 'Available', reserved: 'Reserved', sold: 'Sold' };
+const wa = t => `https://wa.me/${S.whatsapp}?text=${encodeURIComponent(t)}`;
+const insta = `https://instagram.com/${S.instagram}`;
+const out = (url, html) => {
+  const f = at('dist', url.endsWith('/') ? url + 'index.html' : url);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, html);
+};
+fs.rmSync(at('dist'), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+fs.mkdirSync(at('dist'), { recursive: true });
+fs.cpSync(at('static'), at('dist'), { recursive: true });
+fs.cpSync(at('images', 'products'), at('dist', 'images', 'products'), { recursive: true });
+fs.mkdirSync(at('dist', 'fonts'));
+fs.copyFileSync(at('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'), at('dist/fonts/inter.woff2'));
+fs.copyFileSync(at('src', 'shop.js'), at('dist', 'shop.js'));
+fs.copyFileSync(at('CNAME'), at('dist', 'CNAME'));
+fs.writeFileSync(at('dist', '.nojekyll'), '');
+
+/* ---------- images: photos if there are any, woven artwork if not ---------- */
+function weave(p) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 800" width="640" height="800"><defs><pattern id="w" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="${p.colour_hex}"/><path d="M0 4h8M8 12h8" stroke="#fff" stroke-opacity=".22" stroke-width="6"/><path d="M4 8v8M12 0v8" stroke="#000" stroke-opacity=".22" stroke-width="6"/></pattern></defs><rect width="640" height="800" fill="url(#w)"/><text x="40" y="750" font-family="Inter,Arial,sans-serif" font-weight="700" font-size="44" fill="#fff">${esc(p.quality)}</text></svg>`;
+}
+products.forEach(p => {
+  const dir = at('images', 'products', p.slug);
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  p.images = files.filter(f => /^\d+\.webp$/.test(f)).sort((a, b) => parseInt(a) - parseInt(b)).map(f => ({
+    src: `/images/products/${p.slug}/${f}`,
+    small: files.includes(f.replace('.webp', '-800.webp')) ? `/images/products/${p.slug}/${f.replace('.webp', '-800.webp')}` : ''
+  }));
+  if (!p.images.length) {
+    fs.mkdirSync(at('dist/images/products', p.slug), { recursive: true });
+    fs.writeFileSync(at('dist/images/products', p.slug, 'weave.svg'), weave(p));
+    p.images = [{ src: `/images/products/${p.slug}/weave.svg`, small: '' }];
+  }
+});
+const img = (im, alt, { cls = '', eager = false, sizes = '(min-width:900px) 25vw, 70vw' } = {}) =>
+  `<img src="${im.small || im.src}"${im.small ? ` srcset="${im.small} 800w, ${im.src} 1600w" sizes="${sizes}"` : ''} alt="${esc(alt)}" width="640" height="800"${cls ? ` class="${cls}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+
+const qualities = [...new Set(products.map(p => p.quality))].map(name => ({ name, url: `/collections/${slugify(name)}/`, items: products.filter(p => p.quality === name) }));
+
+/* ---------- page shell ---------- */
+const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'), close: icon('<path d="M5 5l14 14M19 5L5 19"/>'),
+  search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), bag: icon('<path d="M5 8h14l1 13H4L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>')
+};
+const company = [['About', '/pages/about/'], ['Payment & delivery', '/pages/payment-delivery/'], ['Returns', '/pages/returns/'], ['Privacy', '/pages/privacy/'], ['Terms', '/pages/terms/']];
+const menu = [['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ['Contact', '/pages/contact/']];
+const links = l => l.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('');
+const org = { '@context': 'https://schema.org', '@type': 'Organization', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'] };
+const ld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
+
+const pages = [];
+function page({ url, title, desc, body, image = '/img/og.jpg', schema = [], index = true, preload = '' }) {
+  const canonical = S.site + url;
+  if (index) pages.push(canonical);
+  const full = title.includes('ENZO') ? title : `${title} | ENZO Textiles`;
+  out(url, `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>${esc(full)}</title>
+<meta name="description" content="${esc(desc)}">
+${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" content="noindex">'}
+<meta property="og:type" content="website"><meta property="og:site_name" content="ENZO Textiles">
+<meta property="og:title" content="${esc(full)}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:url" content="${canonical}"><meta property="og:image" content="${S.site}${image}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(full)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${S.site}${image}">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/favicon-180.png"><link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>${preload}
+<link rel="stylesheet" href="/styles.css">
+${[org, ...schema].map(ld).join('\n')}
+<script src="/shop.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="announce" role="region" aria-label="Announcements">${S.announcements.map((a, i) => `<p${i ? ' hidden' : ''}>${esc(a)}</p>`).join('')}</div>
+<header class="top">
+  <button type="button" class="ico" data-open="menu" aria-label="Open menu">${I.menu}</button>
+  <a class="logo" href="/" aria-label="ENZO Textiles, shop home"><img src="/img/logo.webp" alt="ENZO Textiles" width="320" height="122"></a>
+  <div class="top-r"><button type="button" class="ico" data-open="search" aria-label="Search">${I.search}</button><button type="button" class="ico" data-open="bag" aria-label="Open bag">${I.bag}<span class="count" data-count hidden></span></button></div>
+</header>
+<main id="main">
+${body}
+</main>
+<footer class="foot">
+  <div class="wrap foot-g">
+    <div><img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122" loading="lazy"><p>Finished fabric, sold by the whole piece.</p></div>
+    <nav aria-label="Menu"><h2>Menu</h2><ul>${links(menu)}</ul></nav>
+    <nav aria-label="Company"><h2>Company</h2><ul>${links(company)}</ul></nav>
+    <div><h2>Talk to us</h2><ul><li><a href="${insta}" rel="noopener" target="_blank">@${S.instagram}</a></li><li><a href="https://wa.me/${S.whatsapp}" rel="noopener" target="_blank">WhatsApp ${S.phone_display}</a></li></ul></div>
+  </div>
+  <p class="wrap copy">© 2026 ENZO Textiles</p>
+</footer>
+<dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(menu)}</ul><ul>${links(company)}</ul></dialog>
+<dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Colour or quality" autocomplete="off"><ul class="chips">${links([['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url])])}</ul><div id="results" aria-live="polite"></div></div></dialog>
+<dialog class="drawer right" id="bag" aria-label="Bag"><button type="button" class="ico x" data-close aria-label="Close bag">${I.close}</button><h2 class="h">Your bag</h2><div data-bag></div><a class="btn" href="/bag/" data-bag-go hidden>Reserve</a></dialog>
+</body>
+</html>`);
+}
+
+const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' off'}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager })}${p.images[1] ? img(p.images[1], '', { cls: 'alt' }) : ''}<span class="badge" data-status="${p.slug}">${label[p.status]}</span></span><span class="t">${esc(p.title)}</span><span class="p">${money(p.price_pkr)}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span></a></li>`;
+
+/* ---------- home ---------- */
+page({
+  url: '/', title: 'ENZO Textiles Shop | Finished fabric by the piece', desc: 'Finished fabric from ENZO Textiles, sold by the whole piece. Reserve online and pay by Raast.',
+  preload: '<link rel="preload" as="image" href="/img/hero-m.webp" media="(max-width:899px)"><link rel="preload" as="image" href="/img/hero.webp" media="(min-width:900px)">',
+  body: `<section class="hero"><picture><source media="(min-width:900px)" srcset="/img/hero.webp"><img src="/img/hero-m.webp" alt="Moses PV Blend fabric in seven colours" width="800" height="1000" fetchpriority="high"></picture>
+<div class="hero-t"><p>${esc(qualities.map(q => q.name).join(' / '))}</p><h1>One piece.<br>One buyer.</h1><a class="btn light" href="/collections/all/">Shop now</a></div></section>
+${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a href="${q.url}">View all ${q.items.length}</a></div><ul class="row">${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
+<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by Raast</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>`
+});
+
+/* ---------- collections ---------- */
+[{ name: 'Shop all', url: '/collections/all/', items: products }, ...qualities].forEach(q => page({
+  url: q.url, title: q.name === 'Shop all' ? 'Shop all fabric' : `${q.name} fabric`, desc: `${q.name === 'Shop all' ? 'All finished fabric pieces' : q.name + ' fabric pieces'} from ENZO Textiles. Reserve online, pay by Raast.`,
+  body: `<section class="wrap sec"><h1 class="h big-h">${esc(q.name)}</h1><p class="muted">${q.items.length} ${q.items.length === 1 ? 'piece' : 'pieces'}</p><ul class="grid4">${q.items.map((p, i) => card(p, i < 2)).join('')}</ul></section>`
+}));
+
+/* ---------- products ---------- */
+products.forEach(p => {
+  const url = `/products/${p.slug}/`;
+  const same = products.filter(x => x.article && x.article === p.article);
+  const rows = [['Quality', p.quality], ['Colour', p.colour], p.length_m ? ['Piece length', p.length_m + ' m'] : null, ['Code', p.code]].filter(Boolean);
+  page({
+    url, title: `${p.title}, ${p.quality}`, desc: `${p.description} ${money(p.price_pkr)}. Reserve online, pay by Raast.`, image: p.images[0].src,
+    schema: [{ '@context': 'https://schema.org', '@type': 'Product', name: p.title, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
+    body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, i ? `${p.title}, folded piece` : `${p.title}, ${p.quality} fabric`, { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}</div>
+<div class="info"><p class="muted"><a href="/collections/${slugify(p.quality)}/">${esc(p.quality)}</a></p><h1 class="h big-h">${esc(p.title)}</h1><p class="price">${money(p.price_pkr)} <span class="badge in" data-status="${p.slug}">${label[p.status]}</span></p>
+<p>${esc(p.description)}</p>
+${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
+<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
+<button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
+<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>
+<p class="note">Payment is by Raast. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen.</p></div></section>`
+  });
+});
+
+/* ---------- bag ---------- */
+page({
+  url: '/bag/', index: false, title: 'Reserve your pieces', desc: 'Reserve your fabric and pay by Raast.',
+  body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1><div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}"><div data-bag></div>
+<form id="reserve" hidden novalidate><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>City<input name="city" autocomplete="address-level2" maxlength="60" required></label>
+<fieldset><legend>How will you get it?</legend><label><input type="radio" name="get" value="Delivery" checked> Delivery</label><label><input type="radio" name="get" value="Pickup"> Pickup in Lahore</label></fieldset>
+<p class="err" role="alert"></p><button class="btn">Reserve on WhatsApp</button><p class="note">This opens WhatsApp with your request filled in. Press send there so we receive it.</p></form></div><noscript>Please <a href="https://wa.me/${S.whatsapp}">message us on WhatsApp</a> to reserve.</noscript></section>`
+});
+
+/* ---------- info pages ---------- */
+const text = (slug, title, desc, html) => page({ url: `/pages/${slug}/`, title, desc, body: `<article class="wrap sec narrow prose"><h1 class="h big-h">${title}</h1>\n<!-- REVIEW -->\n${html}</article>` });
+text('about', 'About', 'ENZO Textiles sells finished fabric by the whole piece.', '<p>ENZO Textiles is a fabric company in Lahore, Pakistan. This shop sells finished fabric by the whole piece, so each piece goes to one buyer.</p><p>Buying in bulk? Visit <a href="https://enzolhr.com/">enzolhr.com</a>.</p>');
+text('payment-delivery', 'Payment & delivery', 'How to pay by Raast and receive your fabric.', `<h2>Payment</h2><p>We accept Raast transfers only. Send your reservation on WhatsApp and wait for us to confirm the piece. Then transfer the full amount and send us the screenshot.</p><p>We hold a confirmed piece for ${S.hold_hours} hours. If it is not paid for by then, it goes back on sale.</p><h2>Delivery and pickup</h2><p>We arrange delivery or pickup in Lahore after your payment is confirmed. Any courier charge is agreed with you on WhatsApp before dispatch.</p>`);
+text('returns', 'Returns', 'What to do if there is a problem with your fabric.', '<p>If your piece is damaged or is not the one you reserved, send us photos on WhatsApp before you cut, wash or stitch it. We will agree a replacement or refund with you.</p><p>Not sure about a colour? Ask us for more photos before you pay.</p>');
+text('privacy', 'Privacy', 'What this shop does with your details.', '<p>Your bag is saved on your own device. Your name, phone and city are put into a WhatsApp message, and reach us only when you send it. We use them to handle your order.</p><p>This site uses no advertising or tracking cookies.</p>');
+text('terms', 'Terms', 'Terms for reserving and buying fabric.', `<p>A piece is reserved once we confirm it on WhatsApp, and sold once we confirm your payment. If two people ask for the same piece, the first confirmed request gets it.</p><p>Prices are in Pakistani rupees for the whole piece. Pieces are not cut.</p>`);
+text('contact', 'Contact', 'Contact ENZO Textiles.', `<p>WhatsApp: <a href="https://wa.me/${S.whatsapp}">${S.phone_display}</a></p><p>Email: <a href="mailto:${S.email}">${S.email}</a></p><p>Instagram: <a href="${insta}">@${S.instagram}</a></p>`);
+page({ url: '/404.html', index: false, title: 'Page not found', desc: 'This page does not exist.', body: '<section class="wrap sec narrow"><h1 class="h big-h">Page not found</h1><p>The piece may have been sold or the link is old.</p><a class="btn" href="/collections/all/">Shop all</a></section>' });
+
+/* ---------- data and search-engine files ---------- */
+out('/products.json', JSON.stringify(products.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, status: p.status, image: p.images[0].small || p.images[0].src }))));
+out('/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map(u => `<url><loc>${u}</loc></url>`).join('\n')}\n</urlset>\n`);
+out('/robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${S.site}/sitemap.xml\n`);
+out('/site.webmanifest', JSON.stringify({ name: 'ENZO Textiles Shop', short_name: 'ENZO', start_url: '/', display: 'browser', background_color: '#ffffff', theme_color: '#0A0A0A', icons: [192, 512].map(n => ({ src: `/img/favicon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) }));
+console.log(`Built ${pages.length} pages, ${products.length} products.`);

@@ -1,0 +1,93 @@
+[
+  {
+    "code": "MOSES-001",
+    "slug": "moses-teal",
+    "article": "Moses",
+    "title": "Moses Teal",
+    "quality": "PV Blend",
+    "colour": "Teal",
+    "colour_hex": "#1F5F6E",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in teal, sold as one whole piece."
+  },
+  {
+    "code": "MOSES-002",
+    "slug": "moses-navy",
+    "article": "Moses",
+    "title": "Moses Navy",
+    "quality": "PV Blend",
+    "colour": "Navy",
+    "colour_hex": "#1F2F63",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in navy, sold as one whole piece."
+  },
+  {
+    "code": "MOSES-003",
+    "slug": "moses-black",
+    "article": "Moses",
+    "title": "Moses Black",
+    "quality": "PV Blend",
+    "colour": "Black",
+    "colour_hex": "#1A1B1E",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in black, sold as one whole piece."
+  },
+  {
+    "code": "MOSES-004",
+    "slug": "moses-plum",
+    "article": "Moses",
+    "title": "Moses Plum",
+    "quality": "PV Blend",
+    "colour": "Plum",
+    "colour_hex": "#3A2A33",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in plum, sold as one whole piece."
+  },
+  {
+    "code": "MOSES-005",
+    "slug": "moses-forest-green",
+    "article": "Moses",
+    "title": "Moses Forest Green",
+    "quality": "PV Blend",
+    "colour": "Forest Green",
+    "colour_hex": "#1F3A2A",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in forest green, sold as one whole piece."
+  },
+  {
+    "code": "MOSES-006",
+    "slug": "moses-brown",
+    "article": "Moses",
+    "title": "Moses Brown",
+    "quality": "PV Blend",
+    "colour": "Brown",
+    "colour_hex": "#3B261C",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in brown, sold as one whole piece."
+  },
+  {
+    "code": "MOSES-007",
+    "slug": "moses-royal-blue",
+    "article": "Moses",
+    "title": "Moses Royal Blue",
+    "quality": "PV Blend",
+    "colour": "Royal Blue",
+    "colour_hex": "#243B8F",
+    "length_m": null,
+    "price_pkr": 3969,
+    "status": "available",
+    "description": "Finished PV Blend fabric in royal blue, sold as one whole piece."
+  }
+]

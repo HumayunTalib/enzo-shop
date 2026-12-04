@@ -1,0 +1,40 @@
+# ENZO shop
+
+The retail shop at https://shop.enzolhr.com. Every saved change to this repo goes live in about two minutes.
+
+## Mark a piece reserved or sold
+
+1. Open [data/products.json](data/products.json) on GitHub and click the pencil.
+2. Change the piece's `"status"` to `"reserved"`, `"sold"` or `"available"`.
+3. Click **Commit changes**.
+
+Reservations arrive on WhatsApp. Nothing changes on the site until you edit the status, so do this as soon as you confirm a piece. If it is not paid for in 24 hours, set it back to `"available"`.
+
+## Add a product
+
+1. Copy a block in `data/products.json` and change its values. `slug` must be unique. `length_m` can stay `null`. Pieces with the same `article` show each other's colours.
+2. Add photos (optional, see below). Without photos the shop draws a fabric pattern in the piece's colour.
+3. Commit. A new `quality` gets its own collection page automatically.
+
+If a value is missing or wrong, the build stops and the live shop stays as it was. The reason is in the **Actions** tab.
+
+## Add photos
+
+Put JPG or PNG files in `images/raw/<slug>/`, run `npm run images`, and commit `images/products/`.
+
+## Change prices, Raast details or announcements
+
+- Prices: `price_pkr` in `data/products.json`.
+- Raast: `raast` in [data/settings.json](data/settings.json). While it is blank, customers are told you will send the details on WhatsApp.
+- Announcements, phone and Instagram: also in `data/settings.json`.
+
+## Work on it locally
+
+```
+npm install
+npm run build
+npm run serve
+npm test
+```
+
+`npm test` needs Google Chrome.

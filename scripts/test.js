@@ -1,0 +1,60 @@
+/* Checks every link, then runs a full reservation in Chrome. Nothing is sent. Run `npm run build` first.
+   Optional: node scripts/test.js <folder> also saves screenshots there. */
+require('./serve.js');
+const { chromium } = require('playwright-core'), fs = require('fs'), path = require('path'), assert = require('assert');
+const base = 'http://127.0.0.1:4173', shots = process.argv[2];
+(async () => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await ctx.route(u => !u.href.startsWith(base), r => r.abort());
+    const p = await ctx.newPage(), errors = [];
+    p.on('pageerror', e => errors.push(e.message));
+    p.on('console', m => { if (m.type() === 'error') errors.push(m.text() + ' @ ' + p.url()); });
+
+    const todo = ['/'], seen = new Set(todo), broken = [];
+    while (todo.length) {
+      const u = todo.pop(), r = await p.goto(base + u);
+      if (r.status() !== 200) broken.push(u);
+      const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (wide > 0) broken.push(`${u} scrolls sideways by ${wide}px`);
+      for (const h of await p.$$eval('a[href^="/"],img[src^="/"]', l => l.map(a => a.getAttribute('href') || a.getAttribute('src')))) {
+        if (seen.has(h)) continue; seen.add(h);
+        if (h.endsWith('/')) todo.push(h); else if ((await ctx.request.get(base + h)).status() !== 200) broken.push(h);
+      }
+    }
+    assert.deepStrictEqual(broken, []);
+    console.log(`links ok (${seen.size})`);
+
+    await p.goto(base + '/products/moses-teal/');
+    await p.click('[data-add]'); await p.waitForSelector('#bag .line'); 
+    if (shots) await p.screenshot({ path: path.join(shots, 'drawer-390.png') });
+    await p.click('[data-bag-go]'); await p.waitForSelector('#reserve:not([hidden])');
+    await p.click('#reserve button'); assert.match(await p.textContent('.err[role=alert]'), /name/);
+    await p.fill('[name=name]', 'Test Buyer'); await p.fill('[name=phone]', '03001234567'); await p.fill('[name=city]', 'Lahore');
+    if (shots) await p.screenshot({ path: path.join(shots, 'bag-390.png'), fullPage: true });
+    await p.click('#reserve button'); await p.waitForSelector('#wa-send');
+    const msg = decodeURIComponent(await p.getAttribute('#wa-send', 'href'));
+    for (const s of ['wa.me/923126418414', 'MOSES-001', 'Test Buyer', 'Lahore', 'Reference: ENZO-']) assert(msg.includes(s), 'message is missing ' + s);
+    await p.bringToFront();
+    if (shots) await p.screenshot({ path: path.join(shots, 'done-390.png'), fullPage: true });
+    console.log('reservation ok');
+
+    // A piece that sells while it is in someone's bag must drop out.
+    await p.route('**/products.json', async r => { const j = await (await r.fetch()).json(); j[1].status = 'sold'; r.fulfill({ json: j }); });
+    await p.evaluate(() => localStorage.setItem('enzo_bag', '["moses-navy"]'));
+    await p.goto(base + '/bag/'); await p.waitForSelector('[data-bag] .err');
+    assert(await p.isHidden('#reserve')); console.log('sold piece removed ok');
+
+    if (shots) for (const [w, h] of [[390, 844], [1440, 900]]) {
+      const q = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
+      for (const [n, u] of [['home', '/'], ['collection', '/collections/pv-blend/'], ['product', '/products/moses-teal/']]) {
+        await q.goto(base + u, { waitUntil: 'networkidle' });
+        await q.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } scrollTo(0, 0); });
+        await q.screenshot({ path: path.join(shots, `${n}-${w}.png`), fullPage: true });
+      }
+    }
+    assert.deepStrictEqual(errors, []); console.log('no page errors');
+  } finally { await browser.close(); }
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
