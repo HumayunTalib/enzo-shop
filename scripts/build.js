@@ -161,7 +161,7 @@ products.forEach(p => {
     schema: [{ '@context': 'https://schema.org', '@type': 'Product', name: p.title, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
     body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, i ? `${p.title}, folded piece` : `${p.title}, ${p.quality} fabric`, { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}</div>
 <div class="info"><p class="muted"><a href="/collections/${slugify(p.quality)}/">${esc(p.quality)}</a></p><h1 class="h big-h">${esc(p.title)}</h1><p class="price">${money(p.price_pkr)} <span class="badge in" data-status="${p.slug}">${label[p.status]}</span></p>
-<p>${esc(p.description)}</p>
+<p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
 <button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>

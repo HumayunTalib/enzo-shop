@@ -10,7 +10,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in teal, sold as one whole piece."
+    "description": "Finished PV Blend fabric in teal, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-002",
@@ -23,7 +24,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in navy, sold as one whole piece."
+    "description": "Finished PV Blend fabric in navy, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-003",
@@ -36,7 +38,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in black, sold as one whole piece."
+    "description": "Finished PV Blend fabric in black, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-004",
@@ -49,7 +52,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in plum, sold as one whole piece."
+    "description": "Finished PV Blend fabric in plum, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-005",
@@ -62,7 +66,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in forest green, sold as one whole piece."
+    "description": "Finished PV Blend fabric in forest green, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-006",
@@ -75,7 +80,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in brown, sold as one whole piece."
+    "description": "Finished PV Blend fabric in brown, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-007",
@@ -88,6 +94,7 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in royal blue, sold as one whole piece."
+    "description": "Finished PV Blend fabric in royal blue, sold as one whole piece.",
+    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
   }
 ]
