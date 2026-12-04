@@ -1,5 +1,35 @@
 [
   {
+    "code": "AYRISH-001",
+    "slug": "ayrish-black",
+    "article": "Ayrish",
+    "title": "Ayrish Black",
+    "quality": "Ayrish",
+    "finish": "Matte",
+    "colour": "Black",
+    "colour_hex": "#22222A",
+    "length_m": null,
+    "price_pkr": 3569,
+    "status": "available",
+    "description": "Matte fabric in black, sold unstitched.",
+    "note": "You receive unstitched fabric, not a stitched suit. The model photo and video are AI-generated."
+  },
+  {
+    "code": "AYRISH-002",
+    "slug": "ayrish-navy",
+    "article": "Ayrish",
+    "title": "Ayrish Navy",
+    "quality": "Ayrish",
+    "finish": "Matte",
+    "colour": "Navy",
+    "colour_hex": "#1F2A5C",
+    "length_m": null,
+    "price_pkr": 3569,
+    "status": "available",
+    "description": "Matte fabric in navy, sold unstitched.",
+    "note": "You receive unstitched fabric, not a stitched suit. The model photo and video are AI-generated."
+  },
+  {
     "code": "MOSES-001",
     "slug": "moses-teal",
     "article": "Moses",

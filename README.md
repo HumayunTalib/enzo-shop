@@ -22,6 +22,12 @@ If a value is missing or wrong, the build stops and the live shop stays as it wa
 
 Put JPG or PNG files in `images/raw/<slug>/`, run `npm run images`, and commit `images/products/`.
 
+A product can also have a video: add `video.mp4`, `video.webp` (cover picture) and `video.vtt` (captions) to `images/products/<slug>/`.
+
+## Change the home page banner
+
+Edit `hero` and `film` in `data/settings.json`. The banner pictures are `static/img/hero.webp` (computers) and `static/img/hero-m.webp` (phones).
+
 ## Change prices, Raast details or announcements
 
 - Prices: `price_pkr` in `data/products.json`.

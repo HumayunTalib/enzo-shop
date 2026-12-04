@@ -10,8 +10,23 @@
     "raast_id": ""
   },
   "announcements": [
+    "Ayrish is here, in black and navy",
     "Reserve online, pay by Raast",
     "One piece, one buyer",
     "Follow @enzoretail"
-  ]
+  ],
+  "hero": {
+    "label": "New. Matte, in black and navy.",
+    "headline": "Ayrish",
+    "button": "Shop Ayrish",
+    "link": "/collections/ayrish/",
+    "image_alt": "Model in Ayrish fabric, in black and in navy"
+  },
+  "film": {
+    "quality": "Ayrish",
+    "src": "/img/ayrish-film.mp4",
+    "poster": "/img/ayrish-film.webp",
+    "captions": "/img/ayrish-film.vtt",
+    "title": "Watch the film"
+  }
 }

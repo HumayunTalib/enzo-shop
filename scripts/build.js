@@ -58,6 +58,7 @@ products.forEach(p => {
     src: `/images/products/${p.slug}/${f}`,
     small: files.includes(f.replace('.webp', '-800.webp')) ? `/images/products/${p.slug}/${f.replace('.webp', '-800.webp')}` : ''
   }));
+  if (files.includes('video.mp4')) p.video = { src: `/images/products/${p.slug}/video.mp4`, poster: `/images/products/${p.slug}/video.webp`, captions: `/images/products/${p.slug}/video.vtt`, title: `${p.title} video` };
   if (!p.images.length) {
     fs.mkdirSync(at('dist/images/products', p.slug), { recursive: true });
     fs.writeFileSync(at('dist/images/products', p.slug, 'weave.svg'), weave(p));
@@ -66,6 +67,8 @@ products.forEach(p => {
 });
 const img = (im, alt, { cls = '', eager = false, sizes = '(min-width:900px) 25vw, 70vw' } = {}) =>
   `<img src="${im.small || im.src}"${im.small ? ` srcset="${im.small} 800w, ${im.src} 1600w" sizes="${sizes}"` : ''} alt="${esc(alt)}" width="640" height="800"${cls ? ` class="${cls}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+
+const video = (v, cls = '') => `<video${cls ? ` class="${cls}"` : ''} src="${v.src}" poster="${v.poster}" width="720" height="1280" controls playsinline preload="none" aria-label="${esc(v.title)}"><track kind="captions" srclang="en" label="English" src="${v.captions}"></video>`;
 
 const qualities = [...new Set(products.map(p => p.quality))].map(name => ({ name, url: `/collections/${slugify(name)}/`, items: products.filter(p => p.quality === name) }));
 
@@ -139,9 +142,9 @@ const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' o
 page({
   url: '/', title: 'ENZO Textiles Shop | Finished fabric by the piece', desc: 'Finished fabric from ENZO Textiles, sold by the whole piece. Reserve online and pay by Raast.',
   preload: '<link rel="preload" as="image" href="/img/hero-m.webp" media="(max-width:899px)"><link rel="preload" as="image" href="/img/hero.webp" media="(min-width:900px)">',
-  body: `<section class="hero"><picture><source media="(min-width:900px)" srcset="/img/hero.webp"><img src="/img/hero-m.webp" alt="Moses PV Blend fabric in seven colours" width="800" height="1000" fetchpriority="high"></picture>
-<div class="hero-t"><p>${esc(qualities.map(q => q.name).join(' / '))}</p><h1>One piece.<br>One buyer.</h1><a class="btn light" href="/collections/all/">Shop now</a></div></section>
-${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a href="${q.url}">View all ${q.items.length}</a></div><ul class="row">${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
+  body: `<section class="hero"><picture><source media="(min-width:900px)" srcset="/img/hero.webp"><img src="/img/hero-m.webp" alt="${esc(S.hero.image_alt)}" width="800" height="1000" fetchpriority="high"></picture>
+<div class="hero-t"><p>${esc(S.hero.label)}</p><h1>${esc(S.hero.headline)}</h1><a class="btn light" href="${S.hero.link}">${esc(S.hero.button)}</a></div></section>
+${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a href="${q.url}">View all ${q.items.length}</a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
 <section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by Raast</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>`
 });
 
@@ -155,11 +158,11 @@ ${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h"
 products.forEach(p => {
   const url = `/products/${p.slug}/`;
   const same = products.filter(x => x.article && x.article === p.article);
-  const rows = [['Quality', p.quality], ['Colour', p.colour], p.length_m ? ['Piece length', p.length_m + ' m'] : null, ['Code', p.code]].filter(Boolean);
+  const rows = [['Quality', p.quality], ['Colour', p.colour], p.finish ? ['Finish', p.finish] : null, p.length_m ? ['Piece length', p.length_m + ' m'] : null, ['Code', p.code]].filter(Boolean);
   page({
     url, title: `${p.title}, ${p.quality}`, desc: `${p.description} ${money(p.price_pkr)}. Reserve online, pay by Raast.`, image: p.images[0].src,
     schema: [{ '@context': 'https://schema.org', '@type': 'Product', name: p.title, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
-    body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, i ? `${p.title}, folded piece` : `${p.title}, ${p.quality} fabric`, { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}</div>
+    body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, i ? `${p.title}, folded piece` : `${p.title}, ${p.quality} fabric`, { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}${p.video ? video(p.video) : ''}</div>
 <div class="info"><p class="muted"><a href="/collections/${slugify(p.quality)}/">${esc(p.quality)}</a></p><h1 class="h big-h">${esc(p.title)}</h1><p class="price">${money(p.price_pkr)} <span class="badge in" data-status="${p.slug}">${label[p.status]}</span></p>
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}

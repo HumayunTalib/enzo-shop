@@ -18,7 +18,7 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
       if (r.status() !== 200) broken.push(u);
       const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (wide > 0) broken.push(`${u} scrolls sideways by ${wide}px`);
-      for (const h of await p.$$eval('a[href^="/"],img[src^="/"]', l => l.map(a => a.getAttribute('href') || a.getAttribute('src')))) {
+      for (const h of await p.$$eval('a[href^="/"],img[src^="/"],video[src^="/"],track[src^="/"]', l => l.map(a => a.getAttribute('href') || a.getAttribute('src')))) {
         if (seen.has(h)) continue; seen.add(h);
         if (h.endsWith('/')) todo.push(h); else if ((await ctx.request.get(base + h)).status() !== 200) broken.push(h);
       }
@@ -41,18 +41,20 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
     console.log('reservation ok');
 
     // A piece that sells while it is in someone's bag must drop out.
-    await p.route('**/products.json', async r => { const j = await (await r.fetch()).json(); j[1].status = 'sold'; r.fulfill({ json: j }); });
+    await p.route('**/products.json', async r => { const j = await (await r.fetch()).json(); j.find(x => x.slug === 'moses-navy').status = 'sold'; r.fulfill({ json: j }); });
     await p.evaluate(() => localStorage.setItem('enzo_bag', '["moses-navy"]'));
     await p.goto(base + '/bag/'); await p.waitForSelector('[data-bag] .err');
     assert(await p.isHidden('#reserve')); console.log('sold piece removed ok');
 
+    await ctx.close();
     if (shots) for (const [w, h] of [[390, 844], [1440, 900]]) {
       const q = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
-      for (const [n, u] of [['home', '/'], ['collection', '/collections/pv-blend/'], ['product', '/products/moses-teal/']]) {
+      for (const [n, u] of [['home', '/'], ['collection', '/collections/pv-blend/'], ['product', '/products/ayrish-navy/']]) {
         await q.goto(base + u, { waitUntil: 'networkidle' });
         await q.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } scrollTo(0, 0); });
         await q.screenshot({ path: path.join(shots, `${n}-${w}.png`), fullPage: true });
       }
+      await q.context().close();
     }
     assert.deepStrictEqual(errors, []); console.log('no page errors');
   } finally { await browser.close(); }
