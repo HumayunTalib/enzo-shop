@@ -2,37 +2,75 @@
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var KEY = 'enzo_bag', data = null;
+  var KEY = 'enzo_bag', data = null, live = false;
   var LABEL = { available: 'Available', reserved: 'Reserved', sold: 'Sold' };
+  var JSONH = { 'content-type': 'application/json' };
+  // The bag is a list of { s: slug, u: 'piece' or 'metre', q: quantity }. Older bags were a list of slugs.
   function bag(v) {
-    try { if (v) localStorage.setItem(KEY, JSON.stringify(v)); return v || JSON.parse(localStorage.getItem(KEY)) || []; }
-    catch (e) { return v || []; }
+    try {
+      if (v) { localStorage.setItem(KEY, JSON.stringify(v)); return v; }
+      return (JSON.parse(localStorage.getItem(KEY)) || []).map(function (x) { return typeof x === 'string' ? { s: x, u: 'piece', q: 1 } : x; }).filter(function (x) { return x && x.s; });
+    } catch (e) { return v || []; }
   }
   function money(n) { return 'PKR ' + Number(n).toLocaleString('en-US'); }
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML.replace(/"/g, '&quot;'); }
-  // The newest stock list. Loaded only when a page needs it.
+  // The newest stock list: from the shop server when it is up, otherwise from the last build.
   function stock() {
-    if (!data) data = fetch('/products.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { data = null; throw new Error('offline'); });
+    if (!data) data = fetch('/api/stock', { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok || (r.headers.get('content-type') || '').indexOf('json') < 0) throw 0;
+      return r.json().then(function (d) { live = true; return d; });
+    }).catch(function () {
+      live = false;
+      return fetch('/products.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw 0; return r.json(); });
+    }).catch(function () { data = null; throw new Error('offline'); });
     return data;
   }
   function count() { var n = bag().length; $$('[data-count]').forEach(function (e) { e.hidden = !n; e.textContent = n; }); }
+  function qtyText(x) { return x.u === 'metre' ? x.q + ' m' : x.q > 1 ? x.q + ' pieces' : ''; }
 
   function drawBag() {
     return stock().then(function (all) {
-      var had = bag(), items = all.filter(function (p) { return had.indexOf(p.slug) > -1 && p.status === 'available'; });
-      if (items.length !== had.length) bag(items.map(function (p) { return p.slug; }));
-      var total = items.reduce(function (s, p) { return s + Number(p.price); }, 0);
+      var had = bag(), items = [];
+      had.forEach(function (x) {
+        var p = all.filter(function (p) { return p.slug === x.s; })[0];
+        if (!p) return;
+        if (x.u === 'metre') { if (!live || !p.price_per_m || x.q > p.max_m || x.q < 1) return; items.push({ p: p, u: 'metre', q: x.q, price: Math.round(p.price_per_m * x.q) }); }
+        else { if (p.status !== 'available' || (live && !p.max)) return; var q = Math.max(1, Math.min(x.q || 1, p.max || 1)); items.push({ p: p, u: 'piece', q: q, price: p.price * q }); }
+      });
+      if (items.length !== had.length || items.some(function (x, i) { return x.q !== had[i].q; })) bag(items.map(function (x) { return { s: x.p.slug, u: x.u, q: x.q }; }));
+      var total = items.reduce(function (s, x) { return s + x.price; }, 0);
       var gone = had.length > items.length ? '<p class="err">A piece in your bag is no longer available, so we removed it.</p>' : '';
-      var html = gone + (items.length ? items.map(function (p) {
-        return '<div class="line"><img src="' + esc(p.image) + '" alt="" width="68" height="85"><span><b>' + esc(p.title) + '</b>' + money(p.price) + '</span><button type="button" data-rm="' + esc(p.slug) + '" aria-label="Remove ' + esc(p.title) + '">Remove</button></div>';
+      var html = gone + (items.length ? items.map(function (x, i) {
+        var p = x.p, pick = x.u === 'piece' && (p.max || 1) > 1 ? '<select data-qty="' + i + '" aria-label="How many pieces of ' + esc(p.title) + '">' + Array.apply(null, Array(Math.min(p.max, 10))).map(function (_, n) { return '<option' + (n + 1 === x.q ? ' selected' : '') + '>' + (n + 1) + '</option>'; }).join('') + '</select>' : '';
+        return '<div class="line"><img src="' + esc(p.image) + '" alt="" width="68" height="85"><span><b>' + esc(p.title) + '</b>' + (qtyText(x) ? esc(qtyText(x)) + ', ' : '') + money(x.price) + pick + '</span><button type="button" data-rm="' + i + '" aria-label="Remove ' + esc(p.title) + '">Remove</button></div>';
       }).join('') + '<p class="total"><span>Total</span><span>' + money(total) + '</span></p>' : '<p>Your bag is empty. <a class="underline" href="/collections/all/">Shop all</a></p>');
       $$('[data-bag]').forEach(function (e) { e.innerHTML = html; });
       $$('[data-bag-go],#reserve').forEach(function (e) { e.hidden = !items.length; });
+      $$('[data-live]').forEach(function (e) { e.hidden = !live; });
       count();
+      if (items.length) quote();
       return { items: items, total: total, gone: !!gone };
     }).catch(function () {
       $$('[data-bag]').forEach(function (e) { e.innerHTML = '<p>We could not load your bag. Check your connection and reload the page.</p>'; });
     });
+  }
+
+  /* live total with discount and delivery, on the reserve page */
+  var form = $('#reserve'), quoting = 0;
+  function orderBody() {
+    var v = function (n) { return form.elements[n] ? form.elements[n].value.trim() : ''; };
+    return { items: bag().map(function (x) { return { slug: x.s, unit: x.u, qty: x.q }; }), name: v('name'), phone: v('phone'), city: v('city'), address: v('address'), code: v('code'), method: form.elements.get.value === 'Pickup' ? 'pickup' : 'delivery' };
+  }
+  function quote() {
+    var box = $('[data-quote]');
+    if (!form || !box || !live) return;
+    var n = ++quoting;
+    fetch('/api/quote', { method: 'POST', headers: JSONH, body: JSON.stringify(orderBody()) }).then(function (r) { return r.json(); }).then(function (q) {
+      if (n !== quoting || q.error) return;
+      box.innerHTML = (q.discount ? '<p class="total"><span>Discount ' + esc(q.code) + '</span><span>−' + money(q.discount) + '</span></p>' : '') +
+        '<p class="total"><span>' + esc(q.shipping_note) + '</span><span>' + (q.shipping ? money(q.shipping) : q.shipping_note.indexOf('WhatsApp') > -1 ? '' : 'Free') + '</span></p><p class="total"><span>To pay</span><span>' + money(q.total) + '</span></p>' +
+        (q.code_error ? '<p class="err">' + esc(q.code_error) + '</p>' : '');
+    }).catch(function () {});
   }
 
   document.addEventListener('click', function (e) {
@@ -43,12 +81,21 @@
       if (d.id === 'search') { $('#q').focus(); find(); }
     } else if ((b = t.closest('[data-close]'))) b.closest('dialog').close();
     else if (t.nodeName === 'DIALOG') t.close();
-    else if ((b = t.closest('[data-rm]'))) { bag(bag().filter(function (s) { return s !== b.getAttribute('data-rm'); })); drawBag(); }
+    else if ((b = t.closest('[data-rm]'))) { var l = bag(); l.splice(Number(b.getAttribute('data-rm')), 1); bag(l); drawBag(); }
     else if ((b = t.closest('[data-add]'))) {
-      var list = bag(), s = b.getAttribute('data-add');
-      if (list.indexOf(s) < 0) bag(list.concat(s));
-      count(); document.getElementById('bag').showModal(); drawBag();
-    }
+      var list = bag(), s = b.getAttribute('data-add'), metre = $('input[name="unit"]:checked'), m = metre && metre.value === 'metre' ? Number($('#metres').value) : 0;
+      if (m) {
+        if (!(m >= 1)) { $('#metres').focus(); return; }
+        list = list.filter(function (x) { return !(x.s === s && x.u === 'metre'); }).concat({ s: s, u: 'metre', q: Math.round(m * 2) / 2 });
+      } else if (!list.some(function (x) { return x.s === s && x.u === 'piece'; })) list = list.concat({ s: s, u: 'piece', q: 1 });
+      bag(list); count(); document.getElementById('bag').showModal(); drawBag();
+    } else if ((b = t.closest('[data-apply]'))) quote();
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.matches('[data-qty]')) { var l = bag(), i = Number(t.getAttribute('data-qty')); if (l[i]) { l[i].q = Number(t.value); bag(l); drawBag(); } }
+    if (form && form.contains(t) && (t.name === 'get' || t.name === 'city')) { var a = $('[data-address]'); if (a) a.hidden = form.elements.get.value === 'Pickup'; quote(); }
+    if (t.name === 'unit') { var w = $('#metres-wrap'); if (w) w.hidden = t.value !== 'metre'; }
   });
 
   /* search */
@@ -62,14 +109,23 @@
   }
   $('#q').addEventListener('input', find);
 
-  /* newest status on product pages, in case the browser kept an old copy */
-  var add = $('[data-add]');
-  if (add) stock().then(function (all) {
+  /* newest price and status on every page, in case the page was built before a change */
+  stock().then(function (all) {
+    var add = $('[data-add]');
     all.forEach(function (p) {
-      if (p.slug !== add.getAttribute('data-add')) return;
       $$('[data-status="' + p.slug + '"]').forEach(function (e) { e.textContent = LABEL[p.status]; });
-      add.disabled = p.status !== 'available'; add.textContent = add.disabled ? LABEL[p.status] : 'Reserve this piece';
+      $$('[data-price="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price); });
+      if (!add || p.slug !== add.getAttribute('data-add')) return;
+      var byMetre = live && p.price_per_m && p.max_m >= 1, piece = p.status === 'available' && (!live || p.max > 0);
+      add.disabled = !piece && !byMetre; add.textContent = add.disabled ? LABEL[p.status] : 'Reserve this piece';
+      if (byMetre && !$('#metres')) {
+        add.insertAdjacentHTML('beforebegin', '<fieldset class="units"><legend>Buy</legend>' + (piece ? '<label><input type="radio" name="unit" value="piece" checked> Whole piece, ' + money(p.price) + '</label>' : '') +
+          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>Metres<input id="metres" type="number" min="1" max="' + p.max_m + '" step="0.5" value="2.5" inputmode="decimal"></label></fieldset>');
+        add.textContent = 'Add to bag';
+      }
+      if (p.pieces != null) $$('[data-pieces]').forEach(function (e) { e.textContent = p.pieces + (p.pieces === 1 ? ' piece' : ' pieces'); });
     });
+    $$('[data-live]').forEach(function (e) { e.hidden = !live; });
   }).catch(function () {});
 
   /* announcements */
@@ -79,33 +135,69 @@
   }, 4500);
 
   /* reservation */
-  var form = $('#reserve');
   if (form) {
     drawBag();
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var v = function (n) { return form.elements[n].value.trim(); }, err = $('.err', form), box = $('#checkout').dataset;
+      var v = function (n) { return form.elements[n] ? form.elements[n].value.trim() : ''; }, err = $('.err', form), box = $('#checkout').dataset;
       var bad = v('name').length < 2 ? ['name', 'Enter your name.'] : !/^[+0-9][0-9\s-]{8,18}$/.test(v('phone')) ? ['phone', 'Enter a valid phone number.'] : v('city').length < 2 ? ['city', 'Enter your city.'] : null;
       err.textContent = bad ? bad[1] : '';
       if (bad) { form.elements[bad[0]].focus(); return; }
-      var btn = $('button', form); btn.disabled = true; data = null;       // check stock again before sending
+      var btn = $('button[type=submit]', form); btn.disabled = true; data = null;       // check stock again before sending
       drawBag().then(function (b) {
-        btn.disabled = false;
-        if (!b) { err.textContent = 'We could not check the stock. Check your connection and try again.'; return; }
-        if (b.gone || !b.items.length) return;
+        if (!b) { btn.disabled = false; err.textContent = 'We could not check the stock. Check your connection and try again.'; return; }
+        if (b.gone || !b.items.length) { btn.disabled = false; return; }
+        if (!live) { btn.disabled = false; return done(b, null); }
+        fetch('/api/orders', { method: 'POST', headers: JSONH, body: JSON.stringify(orderBody()) }).then(function (r) {
+          return r.json().then(function (d) { return { r: r, d: d }; });
+        }).then(function (x) {
+          btn.disabled = false;
+          if (x.r.ok) return done(b, x.d);
+          if (x.r.status === 409) { data = null; drawBag(); }
+          if (x.r.status >= 500) return done(b, null);
+          err.textContent = x.d.error || 'Something went wrong. Try again.';
+        }).catch(function () { btn.disabled = false; done(b, null); });   // server down: reserve on WhatsApp as before
+      });
+
+      function done(b, o) {
         var d = new Date(), two = function (n) { return ('0' + n).slice(-2); };
-        var ref = 'ENZO-' + String(d.getFullYear()).slice(2) + two(d.getMonth() + 1) + two(d.getDate()) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-        var msg = 'Hi ENZO, I would like to reserve:\n' + b.items.map(function (p) { return '• ' + p.title + ' (' + p.code + '), ' + money(p.price); }).join('\n') +
-          '\nTotal: ' + money(b.total) + '\n\nReference: ' + ref + '\nName: ' + v('name') + '\nPhone: ' + v('phone') + '\nCity: ' + v('city') + '\n' + v('get');
+        var ref = o ? o.ref : 'ENZO-' + String(d.getFullYear()).slice(2) + two(d.getMonth() + 1) + two(d.getDate()) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+        var total = o ? o.total : b.total;
+        var lines = b.items.map(function (x) { return '• ' + x.p.title + ' (' + x.p.code + ')' + (qtyText(x) ? ', ' + qtyText(x) : '') + ', ' + money(x.price); }).join('\n');
+        var extra = o ? (o.discount ? '\nDiscount ' + o.code + ': −' + money(o.discount) : '') + '\n' + o.shipping_note + (o.shipping ? ': ' + money(o.shipping) : '') : '';
+        var msg = 'Hi ENZO, I would like to ' + (o ? 'confirm my order' : 'reserve') + ':\n' + lines + extra +
+          '\nTotal: ' + money(total) + '\n\nReference: ' + ref + '\nName: ' + v('name') + '\nPhone: ' + v('phone') + '\nCity: ' + v('city') + (v('address') && form.elements.get.value !== 'Pickup' ? '\nAddress: ' + v('address') : '') + '\n' + form.elements.get.value;
         var link = function (t) { return 'https://wa.me/' + box.wa + '?text=' + encodeURIComponent(t); };
-        var bank = JSON.parse(box.bank || '[]');
-        var pay = !box.raastId && bank.length ? 'Send ' + money(b.total) + ' to:' : box.raastId ? 'Send ' + money(b.total) + ' to Raast ID <strong>' + esc(box.raastId) + '</strong>' + (box.raastTitle ? ' (' + esc(box.raastTitle) + ')' : '') + '.' : 'We send you our Raast details on WhatsApp. The total is ' + money(b.total) + '.';
-        $('#checkout').innerHTML = '<p>Your reference</p><p class="ref" tabindex="-1">' + ref + '</p><ol class="steps"><li><b>Send the WhatsApp message</b>Your request reaches us only after you press send.</li><li><b>Wait for our reply</b>We confirm the piece is yours and hold it for ' + esc(box.hold) + ' hours.</li><li><b>Pay by ' + esc(box.payBy) + '</b>' + pay + (bank.length ? '<ul class="bank">' + bank.map(function (r) { return '<li>' + esc(r[0]) + ': <b>' + esc(r[1]) + '</b></li>'; }).join('') + '</ul>' : '') + ' After you pay, send us the screenshot.</li></ol>' +
-          '<a class="btn" id="wa-send" target="_blank" rel="noopener" href="' + esc(link(msg)) + '">Open WhatsApp</a><a class="btn ghost" target="_blank" rel="noopener" href="' + esc(link('Hi ENZO, here is my payment screenshot for ' + ref + ' (' + money(b.total) + ').')) + '">Send payment screenshot</a>';
+        var bank = o && o.bank ? o.bank : JSON.parse(box.bank || '[]');
+        var raastId = o && o.raast ? o.raast.raast_id : box.raastId, raastTitle = o && o.raast ? o.raast.account_title : box.raastTitle;
+        var payBy = raastId && bank.length ? 'Raast or bank transfer' : bank.length ? 'bank transfer' : box.payBy;
+        var pay = !raastId && bank.length ? 'Send ' + money(total) + ' to:' : raastId ? 'Send ' + money(total) + ' to Raast ID <strong>' + esc(raastId) + '</strong>' + (raastTitle ? ' (' + esc(raastTitle) + ')' : '') + '.' : 'We send you our payment details on WhatsApp. The total is ' + money(total) + '.';
+        $('#checkout').innerHTML = '<p>Your reference</p><p class="ref" tabindex="-1">' + ref + '</p><ol class="steps"><li><b>Send the WhatsApp message</b>' + (o ? 'We have your order. The message helps us confirm it quickly.' : 'Your request reaches us only after you press send.') + '</li><li><b>Wait for our reply</b>We confirm the piece is yours and hold it for ' + esc(o ? o.hold_hours : box.hold) + ' hours.</li><li><b>Pay by ' + esc(payBy) + '</b>' + pay + (bank.length ? '<ul class="bank">' + bank.map(function (r) { return '<li>' + esc(r[0]) + ': <b>' + esc(r[1]) + '</b></li>'; }).join('') + '</ul>' : '') + ' After you pay, send us the screenshot.</li></ol>' +
+          '<a class="btn" id="wa-send" target="_blank" rel="noopener" href="' + esc(link(msg)) + '">Open WhatsApp</a><a class="btn ghost" target="_blank" rel="noopener" href="' + esc(link('Hi ENZO, here is my payment screenshot for ' + ref + ' (' + money(total) + ').')) + '">Send payment screenshot</a>';
         bag([]); count(); $('.ref').focus(); window.scrollTo(0, 0);
         window.open(link(msg), '_blank', 'noopener');
-      });
+      }
     });
+  }
+
+  /* contact form, shown only when the shop server is up */
+  var ask = $('#ask');
+  if (ask) ask.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = ask.elements, err = $('.err', ask), btn = $('button', ask);
+    btn.disabled = true;
+    fetch('/api/enquiry', { method: 'POST', headers: JSONH, body: JSON.stringify({ name: f.name.value, phone: f.phone.value, product: f.product.value, message: f.message.value }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        btn.disabled = false;
+        if (d.error) { err.textContent = d.error; return; }
+        ask.innerHTML = '<p class="ref" tabindex="-1">Thank you. We will reply on WhatsApp.</p>'; $('.ref', ask).focus();
+      }).catch(function () { btn.disabled = false; err.textContent = 'We could not send that. Message us on WhatsApp instead.'; });
+  });
+
+  /* visit count for the shop's own reports: no cookies, nothing stored on your device */
+  if (navigator.doNotTrack !== '1' && location.hostname === 'shop.enzolhr.com') {
+    var src = new URLSearchParams(location.search).get('utm_source') || '';
+    fetch('/api/hit', { method: 'POST', keepalive: true, headers: JSONH, body: JSON.stringify({ p: location.pathname, r: document.referrer, s: src }) }).catch(function () {});
   }
   count();
 })();

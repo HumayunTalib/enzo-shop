@@ -1,0 +1,26 @@
+# ENZO shop server: answers only shop.enzolhr.com/api/* and shop.enzolhr.com/secure-admin-portal*.
+# enzolhr.com and every other address are untouched.
+name = "enzo-shop"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = false
+routes = [
+  { pattern = "shop.enzolhr.com/api/*", zone_name = "enzolhr.com" },
+  { pattern = "shop.enzolhr.com/secure-admin-portal*", zone_name = "enzolhr.com" }
+]
+
+[vars]
+GH_REPO = "HumayunTalib/enzo-shop"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "enzo-shop"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.ui.js", "**/*.ui.css"]
+fallthrough = true
+
+[observability]
+enabled = true

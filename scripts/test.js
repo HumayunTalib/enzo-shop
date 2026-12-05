@@ -10,7 +10,10 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
     await ctx.route(u => !u.href.startsWith(base), r => r.abort());
     const p = await ctx.newPage(), errors = [];
     p.on('pageerror', e => errors.push(e.message));
-    p.on('console', m => { if (m.type() === 'error') errors.push(m.text() + ' @ ' + p.url()); });
+    // Failed requests are caught by status. Without the shop server (API not set), /api/* answers 404
+    // and the shop falls back to /products.json: that is expected.
+    p.on('response', r => { if (r.status() >= 400 && !(!process.env.API && r.url().includes('/api/'))) errors.push('HTTP ' + r.status() + ' ' + r.url()); });
+    p.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text() + ' @ ' + p.url()); });
 
     const todo = ['/'], seen = new Set(todo), broken = [];
     while (todo.length) {
@@ -30,10 +33,10 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
     await p.click('[data-add]'); await p.waitForSelector('#bag .line'); 
     if (shots) await p.screenshot({ path: path.join(shots, 'drawer-390.png') });
     await p.click('[data-bag-go]'); await p.waitForSelector('#reserve:not([hidden])');
-    await p.click('#reserve button'); assert.match(await p.textContent('.err[role=alert]'), /name/);
+    await p.click('#reserve button[type=submit]'); assert.match(await p.textContent('.err[role=alert]'), /name/);
     await p.fill('[name=name]', 'Test Buyer'); await p.fill('[name=phone]', '03001234567'); await p.fill('[name=city]', 'Lahore');
     if (shots) await p.screenshot({ path: path.join(shots, 'bag-390.png'), fullPage: true });
-    await p.click('#reserve button'); await p.waitForSelector('#wa-send');
+    await p.click('#reserve button[type=submit]'); await p.waitForSelector('#wa-send');
     const msg = decodeURIComponent(await p.getAttribute('#wa-send', 'href'));
     for (const s of ['wa.me/923126418414', 'MOSES-001', 'Test Buyer', 'Lahore', 'Reference: ENZO-']) assert(msg.includes(s), 'message is missing ' + s);
     await p.bringToFront();

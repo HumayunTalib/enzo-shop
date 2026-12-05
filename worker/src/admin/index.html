@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ENZO shop admin</title>
+<link rel="stylesheet" href="/secure-admin-portal/app.css">
+<script src="/secure-admin-portal/app.js" defer></script>
+</head>
+<body>
+<div id="login" hidden>
+  <form class="card login" id="login-form">
+    <h1>ENZO shop admin</h1>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+    <p class="err" role="alert"></p>
+    <button class="btn">Sign in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <header class="bar">
+    <button type="button" class="ghost menu-btn" id="menu-btn" aria-label="Menu">☰</button>
+    <b>ENZO shop admin</b>
+    <span class="bar-r"><a href="https://shop.enzolhr.com/" target="_blank" rel="noopener">View shop</a><button type="button" class="ghost" id="publish">Publish now</button><button type="button" class="ghost" id="logout">Sign out</button></span>
+  </header>
+  <nav class="side" id="side">
+    <a href="#/">Dashboard</a>
+    <a href="#/orders">Orders <span class="pill" id="n-orders" hidden></span></a>
+    <a href="#/products">Products</a>
+    <a href="#/customers">Customers</a>
+    <a href="#/discounts">Discount codes</a>
+    <a href="#/enquiries">Enquiries <span class="pill" id="n-enq" hidden></span></a>
+    <a href="#/content">Homepage &amp; content</a>
+    <a href="#/delivery">Delivery &amp; payment</a>
+    <a href="#/reports">Reports</a>
+  </nav>
+  <main id="view" tabindex="-1"></main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

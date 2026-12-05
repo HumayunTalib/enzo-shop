@@ -2,3 +2,7 @@ node_modules/
 dist/
 images/raw/*
 !images/raw/.gitkeep
+worker/node_modules/
+worker/.wrangler/
+worker/.dev.vars
+worker/seed.sql

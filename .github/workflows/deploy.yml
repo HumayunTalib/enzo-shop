@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'   # every hour: pick up changes saved in the admin panel
 
 permissions:
   contents: read
@@ -25,14 +27,29 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - name: Take the newest products and settings from the admin panel
+        id: pull
+        run: node scripts/pull.js
+      - name: Skip the hourly run when nothing changed
+        id: same
+        run: |
+          live=$(curl -fsS https://shop.enzolhr.com/version.txt || true)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$live" = "${{ steps.pull.outputs.version }}" ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; echo "No changes."; fi
+      - if: steps.same.outputs.skip != '1'
+        run: npm ci
+      - if: steps.same.outputs.skip != '1'
+        run: npm run build
+        env:
+          DATA_VERSION: ${{ steps.pull.outputs.version }}
+      - if: steps.same.outputs.skip != '1'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - id: deploy
+        if: steps.same.outputs.skip != '1'
         uses: actions/deploy-pages@v4
       - name: Tell Bing and other IndexNow search engines about the update
+        if: github.event_name != 'schedule' && steps.same.outputs.skip != '1'
         continue-on-error: true
         run: |
           node -e "
