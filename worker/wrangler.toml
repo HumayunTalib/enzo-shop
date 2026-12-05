@@ -15,7 +15,7 @@ GH_REPO = "HumayunTalib/enzo-shop"
 [[d1_databases]]
 binding = "DB"
 database_name = "enzo-shop"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "ba904049-8ebf-4220-af8a-0ebf4794d8e0"
 
 [[rules]]
 type = "Text"
