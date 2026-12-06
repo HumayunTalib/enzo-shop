@@ -1,0 +1,215 @@
+/* Shared helpers for the ENZO shop server. */
+
+export class Bad extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+export const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers }
+});
+export const text = (s, max = 200) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+export const longText = (s, max = 2000) => String(s == null ? '' : s).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max);
+export const int = (v, min = 0, max = 1e9) => { const n = Math.round(Number(v)); if (v === '' || v == null || !Number.isFinite(n) || n < min || n > max) throw new Bad(400, 'A number is missing or out of range.'); return n; };
+export const optInt = (v, min, max) => v === '' || v == null ? null : int(v, min, max);
+export const num = (v, min, max) => { const n = Number(v); if (v === '' || v == null || !Number.isFinite(n) || n < min || n > max) throw new Bad(400, 'A quantity is missing or out of range.'); return Math.round(n * 100) / 100; };
+export const slugify = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+export const sha = async s => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+export const money = n => 'PKR ' + Math.round(Number(n) || 0).toLocaleString('en-US');
+export const phoneKey = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); return d; };
+export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export async function body(req, max = 20000) {
+  if (!(req.headers.get('content-type') || '').includes('application/json')) throw new Bad(415, 'Send JSON.');
+  const t = await req.text();
+  if (t.length > max) throw new Bad(413, 'That request is too large.');
+  try { return JSON.parse(t || '{}'); } catch { throw new Bad(400, 'That request is not valid JSON.'); }
+}
+
+export function csv(rows, cols, name) {
+  cols = cols || (rows.length ? Object.keys(rows[0]) : ['empty']);
+  const cell = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return new Response('﻿' + [cols.join(','), ...rows.map(r => cols.map(c => cell(r[c])).join(','))].join('\r\n'), {
+    headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}.csv"`, 'cache-control': 'no-store' }
+  });
+}
+
+/* ---------- dates: ranges are whole days in Pakistan time, stored times are UTC ---------- */
+const PKT = 5 * 3600 * 1000;
+export const pkDay = (d = new Date()) => new Date(d.getTime() + PKT).toISOString().slice(0, 10);
+const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const utcStart = day => new Date(new Date(day + 'T00:00:00Z').getTime() - PKT).toISOString().slice(0, 19).replace('T', ' ');
+export function range(url) {
+  const q = new URL(url).searchParams, today = pkDay();
+  let to = /^\d{4}-\d{2}-\d{2}$/.test(q.get('to') || '') ? q.get('to') : today;
+  let from = /^\d{4}-\d{2}-\d{2}$/.test(q.get('from') || '') ? q.get('from') : addDays(to, -29);
+  if (from > to) [from, to] = [to, from];
+  const days = Math.round((new Date(to) - new Date(from)) / 864e5) + 1;
+  if (days > 1100) throw new Bad(400, 'Pick a range of three years or less.');
+  const pFrom = addDays(from, -days), pTo = addDays(from, -1);
+  return {
+    from, to, days, pFrom, pTo,
+    start: utcStart(from), end: utcStart(addDays(to, 1)), pStart: utcStart(pFrom), pEnd: utcStart(from),
+    list: Array.from({ length: days }, (_, i) => addDays(from, i))
+  };
+}
+// SQL for "the Pakistan day of a stored UTC time"
+export const DAY = col => `date(${col}, '+5 hours')`;
+
+/* ---------- settings ---------- */
+export async function getSettings(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'shop'").first();
+  return row ? JSON.parse(row.value) : {};
+}
+export async function salt(env) {
+  let row = await env.DB.prepare("SELECT value FROM settings WHERE key = '_salt'").first();
+  if (row) return JSON.parse(row.value);
+  await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('_salt', ?)").bind(JSON.stringify(hex(crypto.getRandomValues(new Uint8Array(16))))).run();
+  row = await env.DB.prepare("SELECT value FROM settings WHERE key = '_salt'").first();
+  return JSON.parse(row.value);
+}
+export function checkBank(bank) {
+  const iban = String(bank.iban || '').replace(/\s/g, '').toUpperCase();
+  const acc = String(bank.account_no || '').replace(/\s/g, '');
+  if (iban) {
+    const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55);
+    if (!(/^PK\d{2}[A-Z]{4}\d{16}$/.test(iban) && BigInt(digits) % 97n === 1n)) throw new Bad(400, 'The IBAN is mistyped. Check it against your bank app.');
+    if (acc && !iban.endsWith(acc)) throw new Bad(400, 'The IBAN does not end with the account number. Check both.');
+  }
+  return { name: text(bank.name, 60), account_title: text(bank.account_title, 80), account_no: acc.slice(0, 30), iban };
+}
+
+/* ---------- rate limits (salted hash of the address, never the address) ---------- */
+export async function tooMany(env, req, kind, max, minutes, record = true) {
+  const key = kind + ':' + await sha(await salt(env) + (req.headers.get('cf-connecting-ip') || 'local'));
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM limits WHERE key = ? AND at > datetime('now', ?)").bind(key, `-${minutes} minutes`).first();
+  if (r.n >= max) return true;
+  if (record) await env.DB.prepare('INSERT INTO limits (key) VALUES (?)').bind(key).run();
+  if (Math.random() < 0.05) await env.DB.prepare("DELETE FROM limits WHERE at < datetime('now', '-1 day')").run();
+  return key;
+}
+
+/* ---------- passwords for staff accounts: PBKDF2-SHA256 ---------- */
+const ITER = 100000;
+export async function hashPassword(pw, saltHex) {
+  saltHex = saltHex || hex(crypto.getRandomValues(new Uint8Array(16)));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16))), iterations: ITER }, key, 256);
+  return { hash: hex(bits), salt: saltHex };
+}
+export function sameBytes(a, b) {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  return x.length === y.length && crypto.subtle.timingSafeEqual(x, y);
+}
+
+/* ---------- roles: checked on the server for every request ---------- */
+export const ROLES = {
+  super: { label: 'Super Administrator', perms: ['*'] },
+  store: { label: 'Store Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit'] },
+  inventory: { label: 'Inventory Manager', perms: ['dashboard', 'products', 'products.cost', 'inventory', 'reports'] },
+  orders: { label: 'Order Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries'] },
+  finance: { label: 'Finance Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost'] },
+  content: { label: 'Content Manager', perms: ['dashboard', 'products', 'content', 'discounts', 'enquiries'] }
+};
+export const can = (user, perm) => { const p = (ROLES[user.role] || { perms: [] }).perms; return p.includes('*') || p.includes(perm); };
+export const need = (user, perm) => { if (!can(user, perm)) throw new Bad(403, 'Your role does not allow this.'); };
+
+/* ---------- audit log and notifications: prepared statements, so they join the same transaction ---------- */
+export const auditStmt = (env, user, action, entity = '', id = '', detail = '') =>
+  env.DB.prepare('INSERT INTO audit (user, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)').bind(user.username || String(user), action, entity, String(id), typeof detail === 'string' ? detail : JSON.stringify(detail));
+export const notifyStmt = (env, kind, title, bodyText = '', link = '') =>
+  env.DB.prepare('INSERT INTO notifications (kind, title, body, link) VALUES (?, ?, ?, ?)').bind(kind, title, bodyText, link);
+
+/* ---------- catalogue ---------- */
+export const imgUrls = im => im.url ? { src: im.url, small: im.small_url || '' } : { src: `/api/img/${im.id}.webp`, small: `/api/img/${im.id}-800.webp` };
+export const HELD = `(SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = p.id AND o.status NOT IN ('cancelled', 'refunded') AND o.paid_amount = 0)`;
+export const statusOf = p => p.stock > 0 || (p.price_per_m && p.stock_m >= 1) ? 'available' : p.held ? 'reserved' : 'sold';
+export const ON_SALE = "status = 'active' AND visible = 1";
+
+export async function catalogue(env, all = false) {
+  const [prods, imgs] = await env.DB.batch([
+    env.DB.prepare(`SELECT p.*, ${HELD} AS held FROM products p ${all ? '' : 'WHERE ' + ON_SALE} ORDER BY sort, id`),
+    env.DB.prepare('SELECT id, product_id, tag, pos, url, small_url FROM images ORDER BY pos, id')
+  ]);
+  return prods.results.map(p => ({ ...p, status_sale: statusOf(p), images: imgs.results.filter(i => i.product_id === p.id).map(i => ({ id: i.id, ...imgUrls(i) })) }));
+}
+
+/* Low or empty stock after a change: one notice per product per day. */
+export async function stockAlerts(env, ids) {
+  ids = [...new Set(ids.filter(Boolean))];
+  if (!ids.length) return;
+  const S = await getSettings(env), low = Number(S.low_stock) || 0, lowM = Number(S.low_stock_m) || 0;
+  const rows = (await env.DB.prepare(`SELECT id, title, stock, stock_m, price_per_m FROM products WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'active'`).bind(...ids).all()).results;
+  const stmts = [];
+  for (const p of rows) {
+    const out = p.stock <= 0 && (!p.price_per_m || p.stock_m < 1);
+    const isLow = !out && (p.stock <= low && (!p.price_per_m || p.stock_m <= lowM));
+    if (!out && !isLow) continue;
+    const kind = out ? 'out_of_stock' : 'low_stock', link = `#/inventory/${p.id}`;
+    const seen = await env.DB.prepare("SELECT 1 FROM notifications WHERE kind = ? AND link = ? AND at > datetime('now', '-1 day')").bind(kind, link).first();
+    if (!seen) stmts.push(notifyStmt(env, kind, out ? `${p.title} is out of stock` : `${p.title} is running low`, out ? 'No pieces or metres left to sell.' : `${p.stock} pieces${p.price_per_m ? `, ${p.stock_m} m` : ''} left.`, link));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+}
+
+/* ---------- price a bag: used for the live total and again when the order is placed ---------- */
+export async function quote(env, b) {
+  const S = await getSettings(env);
+  const want = new Map();
+  for (const i of (Array.isArray(b.items) ? b.items : []).slice(0, 30)) {
+    const unit = i.unit === 'metre' ? 'metre' : 'piece';
+    const k = String(i.slug || '') + '|' + unit;
+    const qty = unit === 'metre' ? Math.round(Number(i.qty) * 2) / 2 : Math.round(Number(i.qty) || 1);
+    if (Number.isFinite(qty) && qty > 0) want.set(k, (want.get(k) || 0) + qty);
+  }
+  if (!want.size) throw new Bad(400, 'Your bag is empty.');
+  const slugs = [...new Set([...want.keys()].map(k => k.split('|')[0]))];
+  const rows = (await env.DB.prepare(`SELECT * FROM products WHERE ${ON_SALE} AND slug IN (${slugs.map(() => '?').join(',')})`).bind(...slugs).all()).results;
+  const lines = [], unavailable = [];
+  for (const [k, qty] of want) {
+    const [slug, unit] = k.split('|'), p = rows.find(r => r.slug === slug);
+    if (!p) { unavailable.push({ slug, unit, title: slug }); continue; }
+    const base = { product_id: p.id, slug, code: p.code, title: p.title, article: p.article, category: p.quality, colour: p.colour, grade: p.grade, unit, qty };
+    if (unit === 'metre') {
+      if (!p.price_per_m || qty < 1 || qty > 100) { unavailable.push({ slug, unit, title: p.title }); continue; }
+      if (qty > p.stock_m) { unavailable.push({ slug, unit, title: p.title, left: p.stock_m }); continue; }
+      lines.push({ ...base, price: p.price_per_m, unit_cost: p.cost_per_m, line_total: Math.round(p.price_per_m * qty) });
+    } else {
+      if (qty > 20 || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
+      lines.push({ ...base, price: p.price_pkr, unit_cost: p.cost_price, line_total: p.price_pkr * qty });
+    }
+  }
+  const subtotal = lines.reduce((s, l) => s + l.line_total, 0);
+  let discount = 0, code = text(b.code, 30).toUpperCase(), codeError = '';
+  if (code) {
+    const d = await env.DB.prepare("SELECT * FROM discounts WHERE code = ? AND active = 1 AND (starts_at IS NULL OR starts_at <= datetime('now')) AND (ends_at IS NULL OR ends_at > datetime('now')) AND (max_uses IS NULL OR used < max_uses)").bind(code).first();
+    if (!d) { codeError = 'That code is not valid.'; code = ''; }
+    else if (subtotal < d.min_total) { codeError = `That code needs a total of ${money(d.min_total)} or more.`; code = ''; }
+    else discount = d.kind === 'percent' ? Math.floor(subtotal * d.value / 100) : Math.min(d.value, subtotal);
+  }
+  const method = b.method === 'pickup' ? 'pickup' : 'delivery';
+  const city = text(b.city, 60), ship = S.shipping || {};
+  let shipping = 0, shippingNote = '';
+  if (method === 'pickup') shippingNote = 'Pickup in Lahore';
+  else if (ship.free_over && subtotal - discount >= ship.free_over) shippingNote = 'Free delivery';
+  else {
+    const rate = (ship.rates || []).find(r => r.city && r.city.toLowerCase() === city.toLowerCase());
+    const fee = rate ? rate.fee : ship.default_fee;
+    if (fee == null || fee === '') shippingNote = 'Delivery charge confirmed on WhatsApp';
+    else { shipping = Number(fee); shippingNote = shipping ? 'Delivery' : 'Free delivery'; }
+  }
+  return { lines, unavailable, subtotal, discount, code, code_error: codeError, method, shipping, shipping_note: shippingNote, total: subtotal - discount + shipping, settings: S };
+}
+
+/* Statements that take metres from a product's thaans, oldest first, worked out INSIDE the order's transaction,
+   so simultaneous orders never draw on the same metres twice. Metres not on any thaan (stock entered before thaans
+   were used) are taken last and logged with no thaan. The product's own stock_m CHECK still guards the total.
+   Order matters: the log rows are written from the thaans as they stand, then the thaans are reduced. */
+const ALLOC = `SELECT id, ROUND(MIN(metres_left, MAX(0, ?1 - (SUM(metres_left) OVER (ORDER BY received_at, id) - metres_left))), 2) AS take
+  FROM thaans WHERE product_id = ?2 AND metres_left > 0`;
+export function metreSaleStmts(env, productId, qty, orderIdSql, orderArg, note) {
+  const DB = env.DB;
+  return [
+    DB.prepare(`INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) SELECT ?2, a.id, 'sale', 'metre', -a.take, ${orderIdSql.replace('?', '?3')}, ?4, 'website' FROM (${ALLOC}) a WHERE a.take > 0`).bind(qty, productId, orderArg, note),
+    DB.prepare(`INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) SELECT ?2, NULL, 'sale', 'metre', -x.rest, ${orderIdSql.replace('?', '?3')}, ?4, 'website' FROM (SELECT ROUND(?1 - COALESCE((SELECT SUM(metres_left) FROM thaans WHERE product_id = ?2 AND metres_left > 0), 0), 2) AS rest) x WHERE x.rest > 0`).bind(qty, productId, orderArg, note),
+    DB.prepare(`UPDATE thaans SET metres_left = ROUND(metres_left - a.take, 2) FROM (${ALLOC}) a WHERE thaans.id = a.id AND a.take > 0`).bind(qty, productId)
+  ];
+}

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#0A0A0A">
-<title>ENZO shop admin</title>
+<meta name="theme-color" content="#15171C">
+<title>ENZO Admin</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/secure-admin-portal/app.css">
@@ -15,48 +15,43 @@
 <div id="login" hidden>
   <div class="login-art">
     <img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122">
-    <p>Shop administration</p>
+    <p>Retail administration</p>
   </div>
   <div class="login-side">
-    <form class="login" id="login-form">
-      <p class="eyebrow">Private</p>
+    <form class="login" id="login-form" autocomplete="on">
+      <p class="eyebrow">Private area</p>
       <h1>Sign in</h1>
-      <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+      <label>Username<input name="username" autocomplete="username" placeholder="Leave empty for the owner account" maxlength="40"></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
       <p class="err" role="alert"></p>
-      <button class="btn">Sign in</button>
+      <button class="btn wide">Sign in</button>
+      <p class="muted small">Five wrong attempts lock sign-in for 15 minutes. Every sign-in is logged.</p>
     </form>
   </div>
 </div>
 <div id="app" hidden>
   <nav class="side" id="side" aria-label="Admin">
-    <a class="brand" href="#/"><img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122"><span>Admin</span></a>
-    <div class="nav">
-      <p class="nav-h">Overview</p>
-      <a href="#/">Dashboard</a>
-      <a href="#/reports">Reports</a>
-      <p class="nav-h">Sales</p>
-      <a href="#/orders">Orders <span class="pill" id="n-orders" hidden></span></a>
-      <a href="#/customers">Customers</a>
-      <a href="#/enquiries">Enquiries <span class="pill" id="n-enq" hidden></span></a>
-      <p class="nav-h">Catalogue</p>
-      <a href="#/products">Products</a>
-      <a href="#/discounts">Discount codes</a>
-      <p class="nav-h">Shop</p>
-      <a href="#/content">Homepage &amp; content</a>
-      <a href="#/delivery">Delivery &amp; payment</a>
-    </div>
+    <a class="brand" href="#/"><img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122"></a>
+    <div class="nav" id="nav"></div>
     <div class="side-foot">
-      <a href="https://shop.enzolhr.com/" target="_blank" rel="noopener">View shop ↗</a>
-      <button type="button" class="link" id="logout">Sign out</button>
+      <div class="me"><span class="avatar" id="me-a"></span><span><b id="me-n"></b><small id="me-r"></small></span></div>
+      <a href="https://shop.enzolhr.com/" target="_blank" rel="noopener" class="side-link">View shop</a>
+      <button type="button" class="side-link" id="logout">Sign out</button>
     </div>
   </nav>
-  <header class="bar">
-    <button type="button" class="menu-btn" id="menu-btn" aria-label="Menu" aria-controls="side">Menu</button>
-    <span class="bar-t" id="bar-t">ENZO Textiles</span>
-    <span class="bar-r"><button type="button" class="btn ghost small" id="publish">Publish now</button></span>
-  </header>
-  <main id="view" tabindex="-1"></main>
+  <div class="work">
+    <header class="bar">
+      <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-controls="side"></button>
+      <span class="bar-t" id="bar-t">Dashboard</span>
+      <span class="bar-r">
+        <button type="button" class="btn ghost small" id="publish">Publish now</button>
+        <a href="#/notifications" class="icon-btn bell" id="bell" aria-label="Notifications"><span class="dot" id="bell-n" hidden></span></a>
+      </span>
+    </header>
+    <main id="view" tabindex="-1"></main>
+  </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="modal" id="modal" hidden><div class="modal-box" role="dialog" aria-modal="true"></div></div>
 </body>
 </html>

@@ -1,18 +1,59 @@
-/* ENZO shop admin. Plain JavaScript, no outside code. */
+/* ENZO retail administration. Plain JavaScript, no outside code. Every permission is enforced by the server;
+   the menu only hides what a role cannot open. */
 (function () {
   'use strict';
   var BASE = '/secure-admin-portal/api';
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var view = $('#view');
+  var ME = null, PERMS = [];
+  var can = function (p) { return PERMS.indexOf('*') >= 0 || PERMS.indexOf(p) >= 0; };
+
+  /* ---------- formatting ---------- */
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var money = function (n) { return 'PKR ' + Number(n || 0).toLocaleString('en-US'); };
-  var when = function (s) { if (!s) return ''; var d = new Date(s.replace(' ', 'T') + 'Z'); return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
-  var day = function (s) { return new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
-  var STATUS = { new: 'New', confirmed: 'Confirmed', packed: 'Packed', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
+  var n0 = function (n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); };
+  var money = function (n) { return 'PKR ' + n0(n); };
+  var short = function (n) { n = Number(n) || 0; var a = Math.abs(n); return a >= 1e7 ? (n / 1e6).toFixed(a >= 1e8 ? 0 : 1) + 'M' : a >= 1e4 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n0(n); };
+  var metres = function (m) { m = Math.round((Number(m) || 0) * 100) / 100; return m.toLocaleString('en-US') + ' m'; };
+  var qty = function (q, unit) { return unit === 'metre' ? metres(q) : n0(q) + (Number(q) === 1 ? ' piece' : ' pieces'); };
+  var when = function (s) { if (!s) return '—'; var d = new Date(s.replace(' ', 'T') + 'Z'); return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' }); };
+  var date = function (s) { if (!s) return '—'; var d = new Date(s.length === 10 ? s + 'T00:00:00Z' : s.replace(' ', 'T') + 'Z'); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: s.length === 10 ? 'UTC' : 'Asia/Karachi' }); };
+  var dshort = function (s) { return new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+  var ago = function (s) { if (!s) return ''; var m = Math.round((Date.now() - new Date(s.replace(' ', 'T') + 'Z')) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+  var pkToday = function () { return new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10); };
+  var addDays = function (d, n) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  var wa = function (p) { return 'https://wa.me/' + String(p || '').replace(/\D/g, '').replace(/^0/, '92'); };
 
-  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 3500); }
+  /* ---------- icons (drawn for this panel, 24px grid, 1.6 stroke) ---------- */
+  var IC = {
+    home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+    chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+    bell: 'M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0',
+    bag: 'M5 7h14l-1 13H6zM9 7V5a3 3 0 0 1 6 0v2',
+    users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2.5.5 4 2.5 4 6',
+    chat: 'M4 5h16v11H8l-4 4z',
+    wallet: 'M3 7h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3zM3 7l13-3v3M16 13.5h2',
+    tag: 'M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01',
+    layers: 'M12 3 2 8l10 5 10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5',
+    percent: 'M19 5 5 19M7 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    layout: 'M3 3h18v18H3zM3 9h18M9 9v12',
+    truck: 'M2 6h12v10H2zM14 10h4l3 3v3h-7M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    shield: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+    menu: 'M3 6h18M3 12h18M3 18h18',
+    box: 'M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
+    alert: 'M12 9v4M12 17h.01M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+    card: 'M2 6h20v12H2zM2 10h20',
+    x: 'M18 6 6 18M6 6l12 12',
+    down: 'M12 4v12M6 10l6 6 6-6M4 20h16',
+    print: 'M6 9V3h12v6M6 18H3v-8h18v8h-3M6 14h12v7H6z',
+    plus: 'M12 5v14M5 12h14',
+    inbox: 'M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z'
+  };
+  var icon = function (k) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="' + IC[k] + '"/></svg>'; };
+  $('#menu-btn').innerHTML = icon('menu'); $('#bell').insertAdjacentHTML('afterbegin', icon('bell'));
 
+  /* ---------- server ---------- */
   function api(path, opts) {
     opts = opts || {};
     var init = { method: opts.method || 'GET', headers: { 'x-enzo-admin': '1' }, credentials: 'same-origin' };
@@ -20,192 +61,403 @@
     else if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
     return fetch(BASE + path, init).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
-        if (r.status === 401 && d.signin) { showLogin(d.configured === false ? 'No admin password is set yet. Ask your developer to set it.' : ''); throw new Error('Sign in again.'); }
+        if (r.status === 401 && d.signin) { showLogin(d.configured === false ? 'No owner password is set yet.' : 'Please sign in.'); throw new Error('Sign in again.'); }
         if (!r.ok) throw new Error(d.error || 'Something went wrong.');
         return d;
       });
     });
   }
-  function fail(e) { toast(e.message || 'Something went wrong.'); }
+  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 3800); }
+  function fail(e) { if (e && e.message !== 'Sign in again.') toast(e.message || 'Something went wrong.'); }
   function formData(f) {
     var o = {};
-    $$('input, select, textarea', f).forEach(function (el) {
-      if (!el.name) return;
-      o[el.name] = el.type === 'checkbox' ? el.checked : el.value;
-    });
+    $$('input, select, textarea', f).forEach(function (el) { if (el.name && el.type !== 'file') o[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
     return o;
   }
-  function field(label, name, value, attrs) { return '<label>' + label + '<input name="' + name + '" value="' + esc(value == null ? '' : value) + '" ' + (attrs || '') + '></label>'; }
-  function area(label, name, value, attrs) { return '<label>' + label + '<textarea name="' + name + '" ' + (attrs || '') + '>' + esc(value || '') + '</textarea></label>'; }
-  function tagFor(o) {
-    var pay = o.status === 'cancelled' ? '' : o.paid_amount >= o.total ? '<span class="tag blue">Paid</span> ' : o.paid_amount > 0 ? '<span class="tag">Part paid</span> ' : '<span class="tag dark">Unpaid</span> ';
-    return pay + '<span class="tag">' + STATUS[o.status] + '</span>';
+  // submit a form to the server, show its error in place, then run done()
+  function bind(f, fn, done) {
+    if (!f) return;
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var btn = $('button[type=submit], button:not([type])', f), err = $('.err', f);
+      if (btn) btn.disabled = true; if (err) err.textContent = '';
+      Promise.resolve().then(function () { return fn(formData(f), f); }).then(function (r) { if (r !== false && done) done(r); })
+        .catch(function (x) { if (err) err.textContent = x.message; else fail(x); }).then(function () { if (btn) btn.disabled = false; });
+    };
+  }
+  var field = function (label, name, value, attrs) { return '<label>' + label + '<input name="' + name + '" value="' + esc(value == null ? '' : value) + '" ' + (attrs || '') + '></label>'; };
+  var area = function (label, name, value, attrs) { return '<label>' + label + '<textarea name="' + name + '" ' + (attrs || '') + '>' + esc(value || '') + '</textarea></label>'; };
+  var select = function (label, name, opts, value, attrs) { return '<label>' + label + '<select name="' + name + '" ' + (attrs || '') + '>' + opts.map(function (o) { o = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(value == null ? '' : value) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>'; };
+  var empty = function (title, text, ic) { return '<div class="empty">' + icon(ic || 'inbox') + '<b>' + esc(title) + '</b>' + (text ? '<span>' + esc(text) + '</span>' : '') + '</div>'; };
+  var tip = function (t) { return '<span class="tip" title="' + esc(t) + '">?</span>'; };
+  var head = function (title, sub, right) { return '<div class="head"><div><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (right || '') + '</div>'; };
+  var section = function (t, right) { return '<div class="section-h"><h2>' + t + '</h2><span class="rule"></span>' + (right || '') + '</div>'; };
+  var dl = function (href, label) { return '<a class="btn ghost small" href="' + href + '" download>' + icon('down') + (label || 'CSV') + '</a>'; };
+
+  /* modal: resolves with the form values, or null when closed */
+  function modal(title, body, okLabel, okClass) {
+    var m = $('#modal'), box = $('.modal-box', m);
+    box.innerHTML = '<form><h2>' + title + '</h2>' + body + '<p class="err" role="alert"></p><div class="modal-actions"><button type="button" class="ghost" data-x>Cancel</button><button type="submit" class="' + (okClass || '') + '">' + (okLabel || 'Save') + '</button></div></form>';
+    m.hidden = false;
+    var first = $('input, select, textarea', box); if (first) first.focus();
+    return new Promise(function (ok) {
+      var close = function (v) { m.hidden = true; document.removeEventListener('keydown', key); ok(v); };
+      var key = function (e) { if (e.key === 'Escape') close(null); };
+      document.addEventListener('keydown', key);
+      $('[data-x]', box).onclick = function () { close(null); };
+      m.onclick = function (e) { if (e.target === m) close(null); };
+      $('form', box).onsubmit = function (e) { e.preventDefault(); close(formData(e.target)); };
+    });
+  }
+  // a modal whose action runs on the server; errors stay in the modal
+  function act(title, body, okLabel, run, okClass) {
+    return modal(title, body, okLabel, okClass).then(function (v) {
+      if (!v) return null;
+      return Promise.resolve(run(v)).catch(function (e) { fail(e); throw e; });
+    });
   }
 
-  /* ---------- sign in ---------- */
+  /* ---------- statuses ---------- */
+  var ST = { pending: 'Pending', confirmed: 'Confirmed', processing: 'Processing', ready: 'Ready for dispatch', dispatched: 'Dispatched', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded' };
+  var stTag = function (s) { return '<span class="tag' + (s === 'pending' ? ' dark' : s === 'delivered' ? ' blue' : '') + '">' + (ST[s] || s) + '</span>'; };
+  var payTag = function (o) {
+    if (o.status === 'cancelled') return '';
+    var net = o.paid_amount - (o.refunded || 0);
+    if (o.refunded && o.refunded >= o.paid_amount && o.paid_amount) return '<span class="tag">Refunded</span>';
+    return net >= o.total ? '<span class="tag blue">Paid</span>' : net > 0 ? '<span class="tag">Part paid</span>' : '<span class="tag plain">Unpaid</span>';
+  };
+  var PSTAT = { active: 'Active', draft: 'Draft', archived: 'Archived' };
+
+  /* ---------- date range (shared by dashboard, finance and analytics) ---------- */
+  var PRESETS = [['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days']];
+  function getRange(qs) {
+    var saved = {}; try { saved = JSON.parse(sessionStorage.getItem('enzo_range') || '{}'); } catch (e) {}
+    var p = qs.get('p') || (qs.get('from') ? 'custom' : saved.p) || '30', t = pkToday(), R;
+    if (p === 'custom') R = { p: p, from: qs.get('from') || saved.from || addDays(t, -29), to: qs.get('to') || saved.to || t };
+    else if (p === 'today') R = { p: p, from: t, to: t };
+    else R = { p: p, from: addDays(t, -(Number(p) || 30) + 1), to: t };
+    if (R.from > R.to) { var x = R.from; R.from = R.to; R.to = x; }
+    try { sessionStorage.setItem('enzo_range', JSON.stringify(R)); } catch (e) {}
+    R.qs = 'from=' + R.from + '&to=' + R.to;
+    return R;
+  }
+  function rangeBar(page, R, prev) {
+    return '<form class="range" id="rangef">' + '<span class="seg">' + PRESETS.map(function (o) { return '<a href="#/' + page + '?p=' + o[0] + '"' + (R.p === o[0] ? ' class="on"' : '') + '>' + o[1] + '</a>'; }).join('') + '<button type="submit"' + (R.p === 'custom' ? ' class="on"' : '') + '>Custom</button></span>' +
+      '<input type="date" name="from" value="' + R.from + '" max="' + pkToday() + '" aria-label="From"><input type="date" name="to" value="' + R.to + '" max="' + pkToday() + '" aria-label="To">' +
+      (prev ? '<span class="cmp">' + dshort(R.from) + ' – ' + dshort(R.to) + ' compared with ' + dshort(prev.from) + ' – ' + dshort(prev.to) + '</span>' : '') + '</form>';
+  }
+  function bindRange(page) {
+    var f = $('#rangef'); if (!f) return;
+    var go = function () { location.hash = '#/' + page + '?p=custom&from=' + f.from.value + '&to=' + f.to.value; };
+    f.onsubmit = function (e) { e.preventDefault(); go(); };
+    f.from.onchange = go; f.to.onchange = go;
+  }
+
+  /* ---------- KPI tiles and charts ---------- */
+  function delta(g) { if (g == null) return '<span class="delta">New</span>'; var s = g > 0 ? '+' : ''; return '<span class="delta ' + (g > 0 ? 'up' : g < 0 ? 'down' : '') + '">' + s + g + '%</span>'; }
+  function kpi(label, value, o) {
+    o = o || {};
+    var inner = '<span class="k-l">' + label + (o.tip ? tip(o.tip) : '') + '</span><div class="k-v">' + value + '</div><div class="k-s">' + (o.g !== undefined ? delta(o.g) + '<span>vs previous</span>' : '') + (o.sub ? '<span>' + o.sub + '</span>' : '') + '</div>';
+    var cls = 'kpi' + (o.hero ? ' hero' : '') + (o.alert ? ' alert' : '');
+    return o.href ? '<a class="' + cls + '" href="' + o.href + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
+  }
+  var W = 720, H = 220, PL = 46, PR = 8, PT = 10, PB = 26;
+  function axis(max, fmt) {
+    var out = '';
+    for (var i = 0; i <= 4; i++) { var y = PT + (H - PT - PB) * (1 - i / 4); out += '<line class="gl" x1="' + PL + '" x2="' + (W - PR) + '" y1="' + y + '" y2="' + y + '"/><text x="' + (PL - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + fmt(max * i / 4) + '</text>'; }
+    return out;
+  }
+  function xLabels(rows) {
+    var n = rows.length, idx = n <= 1 ? [0] : n <= 8 ? rows.map(function (_, i) { return i; }) : [0, Math.floor(n / 3), Math.floor(2 * n / 3), n - 1];
+    return idx.map(function (i) { var x = PL + (n <= 1 ? (W - PL - PR) / 2 : (W - PL - PR) * i / (n - 1)); return '<text x="' + x + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle') + '">' + dshort(rows[i].day) + '</text>'; }).join('');
+  }
+  function lineChart(rows, key, pkey, fmt) {
+    var max = Math.max.apply(null, rows.map(function (r) { return Math.max(r[key] || 0, pkey ? r[pkey] || 0 : 0); })) || 1;
+    max = nice(max);
+    var n = rows.length, X = function (i) { return PL + (n <= 1 ? (W - PL - PR) / 2 : (W - PL - PR) * i / (n - 1)); }, Y = function (v) { return PT + (H - PT - PB) * (1 - v / max); };
+    var path = function (k) { return rows.map(function (r, i) { return (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(r[k] || 0).toFixed(1); }).join(''); };
+    var bw = (W - PL - PR) / Math.max(1, n);
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Trend chart">' + axis(max, fmt) +
+      (pkey ? '<path class="prev" d="' + path(pkey) + '"/>' : '') +
+      '<path class="area" d="' + path(key) + 'L' + X(n - 1) + ' ' + Y(0) + 'L' + X(0) + ' ' + Y(0) + 'Z"/><path class="cur" d="' + path(key) + '"/>' +
+      rows.map(function (r, i) { return '<rect class="hit" x="' + (X(i) - bw / 2) + '" y="' + PT + '" width="' + bw + '" height="' + (H - PT - PB) + '"><title>' + dshort(r.day) + ': ' + fmt(r[key] || 0, true) + (pkey ? ' (previous period: ' + fmt(r[pkey] || 0, true) + ')' : '') + '</title></rect>'; }).join('') +
+      xLabels(rows) + '</svg>';
+  }
+  function barChart(rows, key, pkey, fmt) {
+    var max = nice(Math.max.apply(null, rows.map(function (r) { return Math.max(r[key] || 0, pkey ? r[pkey] || 0 : 0); })) || 1);
+    var n = rows.length, slot = (W - PL - PR) / Math.max(1, n), bw = Math.max(2, Math.min(22, slot * (pkey ? .38 : .6)));
+    var Y = function (v) { return PT + (H - PT - PB) * (1 - v / max); };
+    var lab = rows.map(function (r, i) { return { day: r.day, i: i }; });
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Bar chart">' + axis(max, fmt) +
+      rows.map(function (r, i) {
+        var cx = PL + slot * (i + .5), out = '';
+        if (pkey) out += '<rect class="bar p" x="' + (cx - bw - 1) + '" y="' + Y(r[pkey] || 0) + '" width="' + bw + '" height="' + (Y(0) - Y(r[pkey] || 0)) + '" rx="2"/>';
+        out += '<rect class="bar" x="' + (pkey ? cx + 1 : cx - bw / 2) + '" y="' + Y(r[key] || 0) + '" width="' + bw + '" height="' + (Y(0) - Y(r[key] || 0)) + '" rx="2"/>';
+        return out + '<rect class="hit" x="' + (cx - slot / 2) + '" y="' + PT + '" width="' + slot + '" height="' + (H - PT - PB) + '"><title>' + dshort(r.day) + ': ' + fmt(r[key] || 0, true) + (pkey ? ' (previous period: ' + fmt(r[pkey] || 0, true) + ')' : '') + '</title></rect>';
+      }).join('') +
+      lab.filter(function (l, _, a) { var n = a.length; return n <= 10 || l.i === 0 || l.i === n - 1 || l.i === Math.floor(n / 2); }).map(function (l) { return '<text x="' + (PL + slot * (l.i + .5)) + '" y="' + (H - 6) + '" text-anchor="middle">' + dshort(l.day) + '</text>'; }).join('') + '</svg>';
+  }
+  function nice(v) { var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+  var fmtMoney = function (v, full) { return full ? money(v) : short(v); };
+  var fmtCount = function (v) { return n0(v); };
+  function hbars(rows, label, value, fmt) {
+    var max = Math.max.apply(null, rows.map(value)) || 1;
+    return rows.map(function (r) { return '<div class="hbar"><span title="' + esc(label(r)) + '">' + esc(label(r)) + '</span><span class="meter"><i style="width:' + (value(r) / max * 100).toFixed(1) + '%"></i></span><span class="num">' + fmt(r) + '</span></div>'; }).join('');
+  }
+
+  /* ---------- sign in and frame ---------- */
   function showLogin(msg) {
     $('#app').hidden = true; $('#login').hidden = false;
     $('.err', $('#login')).textContent = msg || '';
-    $('input', $('#login')).focus();
+    var f = $('#login-form'); (f.username.value ? f.password : f.username).focus();
   }
-  $('#login-form').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var f = e.target, btn = $('button', f);
-    btn.disabled = true;
-    api('/login', { method: 'POST', body: { password: f.password.value } }).then(function () {
-      f.password.value = ''; start();
-    }).catch(function (err) { $('.err', f).textContent = err.message; }).then(function () { btn.disabled = false; });
+  bind($('#login-form'), function (d) { return api('/login', { method: 'POST', body: { username: d.username, password: d.password } }); }, function () { $('#login-form').password.value = ''; start(); });
+  $('#logout').onclick = function () { api('/logout', { method: 'POST' }).then(function () { ME = null; showLogin('Signed out.'); }).catch(fail); };
+  $('#publish').onclick = function () { api('/publish', { method: 'POST' }).then(function (d) { toast(d.message); }).catch(fail); };
+  $('#menu-btn').onclick = function () { $('#side').classList.toggle('open'); };
+  document.addEventListener('click', function (e) {
+    var side = $('#side'); if (side.classList.contains('open') && !side.contains(e.target) && !e.target.closest('#menu-btn')) side.classList.remove('open');
+    var row = e.target.closest('[data-go]'); if (row && !e.target.closest('a, button, input, select, label')) location.hash = row.getAttribute('data-go');
   });
-  $('#logout').addEventListener('click', function () { api('/logout', { method: 'POST' }).then(function () { showLogin('Signed out.'); }).catch(fail); });
-  $('#publish').addEventListener('click', function () { api('/publish', { method: 'POST' }).then(function (d) { toast(d.message); }).catch(fail); });
-  $('#menu-btn').addEventListener('click', function () { $('#side').classList.toggle('open'); });
-  document.addEventListener('click', function (e) { var side = $('#side'); if (side.classList.contains('open') && !side.contains(e.target) && !e.target.closest('#menu-btn')) side.classList.remove('open'); });
 
-  /* ---------- new order alerts ---------- */
-  var lastOrder = null;
+  var NAV = [
+    ['Overview', [['', 'Dashboard', 'home', 'dashboard'], ['analytics', 'Analytics', 'chart', 'reports'], ['notifications', 'Notifications', 'bell', null, 'n-notes']]],
+    ['Sales', [['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
+    ['Catalogue', [['products', 'Products', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
+    ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
+    ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['audit', 'Audit log', 'list', 'audit']]]
+  ];
+  function buildNav() {
+    $('#nav').innerHTML = NAV.map(function (g) {
+      var items = g[1].filter(function (i) { return !i[3] || can(i[3]); });
+      return items.length ? '<p class="nav-h">' + g[0] + '</p>' + items.map(function (i) { return '<a href="#/' + i[0] + '" data-nav="' + i[0] + '">' + icon(i[2]) + '<span>' + esc(i[1]) + '</span>' + (i[4] ? '<span class="pill" id="' + i[4] + '" hidden></span>' : '') + '</a>'; }).join('') : '';
+    }).join('');
+    $('#me-n').textContent = ME.user.name; $('#me-r').textContent = ME.role; $('#me-a').textContent = (ME.user.name || '?').charAt(0).toUpperCase();
+    $('#publish').hidden = !(can('products') || can('content'));
+  }
+
+  var lastNote = null;
   function pulse() {
     api('/pulse').then(function (d) {
-      var a = $('#n-orders'), b = $('#n-enq');
-      a.hidden = !d.new_orders; a.textContent = d.new_orders;
-      b.hidden = !d.new_enquiries; b.textContent = d.new_enquiries;
-      if (lastOrder !== null && d.last_order > lastOrder) {
-        toast('New order received.');
-        if (window.Notification && Notification.permission === 'granted') new Notification('ENZO: new order', { body: 'Open the admin to see it.' });
-      }
-      lastOrder = d.last_order;
-      document.title = (d.new_orders ? '(' + d.new_orders + ') ' : '') + 'ENZO shop admin';
+      var set = function (id, n) { var e = $('#' + id); if (e) { e.hidden = !n; e.textContent = n; } };
+      set('n-orders', d.new_orders); set('n-enq', d.new_enquiries); set('n-notes', d.unread);
+      var b = $('#bell-n'); b.hidden = !d.unread; b.textContent = d.unread > 99 ? '99+' : d.unread;
+      if (lastNote !== null && d.last > lastNote) {
+        api('/notifications').then(function (list) {
+          var fresh = list.filter(function (x) { return x.id > lastNote; });
+          if (fresh[0]) { toast(fresh[0].title); if (window.Notification && Notification.permission === 'granted') new Notification('ENZO: ' + fresh[0].title, { body: fresh[0].body }); }
+          lastNote = d.last;
+        }).catch(function () {});
+      } else lastNote = d.last;
+      document.title = (d.unread ? '(' + d.unread + ') ' : '') + 'ENZO Admin';
     }).catch(function () {});
   }
 
-  /* ---------- pages ---------- */
   var pages = {};
 
-  pages[''] = function () {
-    return api('/dashboard').then(function (d) {
-      view.innerHTML = '<p class="eyebrow">' + new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + '</p><h1>' + (new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening') + '</h1><div class="grid">' +
-        stat(money(d.sales.today), 'Paid today') + stat(money(d.sales.week), 'Paid, last 7 days') + stat(money(d.sales.month), 'Paid, last 30 days') + stat(d.sales.orders30, 'Orders, last 30 days') +
-        stat(d.open.n, 'Open orders', d.open.n, '#/orders') + stat(d.open.unpaid, 'Waiting for payment', d.open.unpaid, '#/orders?status=unpaid') +
-        stat(d.late, 'Hold time passed, not paid', d.late, '#/orders?status=late') + stat(d.enquiries, 'New enquiries', d.enquiries, '#/enquiries') + stat(d.views7, 'Page views, last 7 days') + '</div>' +
-        '<div class="cols"><div><h2>Latest orders</h2>' + (d.recent.length ? '<div class="wrapt"><table><tbody>' + d.recent.map(function (o) { return '<tr class="click" data-go="#/orders/' + 0 + '" data-ref="' + esc(o.ref) + '"><td><b>' + esc(o.ref) + '</b><br><span class="muted">' + esc(o.name) + ', ' + esc(o.city) + '</span></td><td>' + tagFor(o) + '</td><td class="num">' + money(o.total) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="muted">No orders yet.</p>') + '</div>' +
-        '<div><h2>Low stock</h2>' + (d.low.length ? '<ul class="list card">' + d.low.map(function (p) { return '<li><a href="#/products/' + esc(p.slug) + '">' + esc(p.title) + '</a><span>' + p.stock + (p.stock === 1 ? ' piece' : ' pieces') + (p.price_per_m ? ', ' + p.stock_m + ' m' : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">Nothing is running low.</p>') + '</div></div>' +
-        (window.Notification && Notification.permission === 'default' ? '<p><button type="button" class="ghost" id="notify">Alert me on this computer when an order arrives</button></p>' : '');
-      var n = $('#notify'); if (n) n.onclick = function () { Notification.requestPermission().then(function () { n.remove(); }); };
-      $$('[data-ref]').forEach(function (tr) { tr.onclick = function () { location.hash = '#/orders?q=' + encodeURIComponent(tr.getAttribute('data-ref')); }; });
+  /* ================= DASHBOARD ================= */
+  pages[''] = function (arg, qs) {
+    var R = getRange(qs);
+    return api('/dashboard?' + R.qs).then(function (d) {
+      var c = d.current, g = d.growth, inv = d.inventory, cu = d.customers, money_ok = c.collected !== undefined;
+      var hr = new Date().getHours();
+      var html = head((hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + ', ' + esc(ME.user.name.split(' ')[0]), 'Every figure below comes from recorded orders, payments and stock.', rangeBar('', R, { from: d.range.prev_from, to: d.range.prev_to }));
+
+      html += section('Financial') + '<div class="kpis">' +
+        kpi('Total revenue', money(c.revenue), { hero: 1, g: g.revenue, tip: 'Order totals, including delivery charges, of orders placed in the period. Cancelled orders are left out.' }) +
+        kpi('Net sales', money(c.net), { g: g.net, tip: 'Item value minus discounts minus refunds paid in the period. Delivery charges are not included.' }) +
+        (c.gross_profit !== undefined ? kpi('Gross profit', c.gross_profit == null ? '—' : money(c.gross_profit), { sub: c.gross_profit == null ? 'Add cost prices to see profit' : c.profit_coverage + '% of sales have a cost', tip: 'Selling price minus cost price, only for items whose cost was recorded when sold.' }) : '') +
+        (money_ok ? kpi('Collected', money(c.collected), { g: g.collected, tip: 'Payments confirmed in the period.' }) : '') +
+        (d.outstanding ? kpi('Outstanding', money(d.outstanding.amount), { sub: d.outstanding.orders + ' open orders', href: can('finance') ? '#/finance' : '#/orders?pay=unpaid', alert: d.outstanding.amount > 0, tip: 'Balance still due on all open orders, whenever they were placed.' }) : '') +
+        (money_ok ? kpi('Refunds', money(c.refunds), { g: g.refunds }) : '') +
+        (money_ok ? kpi('Expenses', money(c.expenses), { g: g.expenses, href: can('finance') ? '#/finance' : '' }) : '') +
+        kpi('Average order value', money(c.aov), { g: g.aov }) + '</div>';
+
+      html += '<div class="grid2" style="margin-top:16px"><div class="card"><div class="card-h"><h3>Revenue</h3><span class="legend"><span><i></i>This period</span><span><i class="p"></i>Previous</span></span></div>' + (c.revenue || d.previous.revenue ? lineChart(d.trend, 'revenue', 'prev_revenue', fmtMoney) : empty('No sales in this period')) + '</div>' +
+        '<div class="card"><div class="card-h"><h3>Orders</h3><span class="legend"><span><i class="cb"></i>This period</span><span><i class="pb"></i>Previous</span></span></div>' + (c.orders || d.previous.orders ? barChart(d.trend, 'orders', 'prev_orders', fmtCount) : empty('No orders in this period')) + '</div></div>';
+
+      html += section('Sales') + '<div class="kpis">' +
+        kpi('Orders', n0(c.orders), { g: g.orders, href: '#/orders' }) +
+        kpi('New, awaiting action', n0(c.pending), { href: '#/orders?status=pending', alert: c.pending > 0 }) +
+        kpi('In progress', n0(c.processing), { href: '#/orders?status=open', tip: 'Confirmed, processing, ready or dispatched.' }) +
+        kpi('Completed', n0(c.completed), { href: '#/orders?status=delivered' }) +
+        kpi('Cancelled', n0(c.cancelled), { g: g.cancelled, href: '#/orders?status=cancelled' }) +
+        kpi('Items per order', c.lines_per_order ? String(c.lines_per_order) : '—', { sub: [c.pieces_per_order ? c.pieces_per_order + ' pcs' : '', c.metres_per_order ? c.metres_per_order + ' m' : ''].filter(Boolean).join(' · ') || 'No orders yet', tip: 'Lines per order, with pieces and metres per order.' }) +
+        kpi('Conversion', c.conversion == null ? '—' : c.conversion + '%', { sub: n0(c.views) + ' page views', tip: 'Orders per 100 shop page views in the period.' }) + '</div>';
+
+      html += section('Inventory', can('inventory') ? '<a class="btn ghost small" href="#/inventory">Open inventory</a>' : '') + '<div class="kpis">' +
+        kpi('Metres available', metres(inv.metres), { sub: n0(inv.pieces) + ' cut pieces' }) +
+        kpi('Stock value, retail', money(inv.retail_value), { tip: 'Current stock at selling prices.' }) +
+        (inv.cost_value !== undefined ? kpi('Stock value, cost', inv.cost_value == null ? '—' : money(inv.cost_value), { sub: inv.cost_value == null ? 'No cost prices yet' : inv.cost_coverage + '% of stock has a cost' }) : '') +
+        kpi('Active articles', n0(inv.articles), { sub: n0(inv.shades) + ' shades' }) +
+        kpi('Low stock', n0(inv.low), { alert: inv.low > 0, href: '#/inventory?filter=low', sub: inv.thresholds.pieces || inv.thresholds.metres ? 'At or below ' + [inv.thresholds.pieces ? inv.thresholds.pieces + ' pcs' : '', inv.thresholds.metres ? inv.thresholds.metres + ' m' : ''].filter(Boolean).join(' / ') : 'Set a level in Delivery & payment' }) +
+        kpi('Out of stock', n0(inv.out), { alert: inv.out > 0, href: '#/inventory?filter=out' }) +
+        kpi('B-quality stock', metres(inv.b_metres), { tip: 'Metres on grade B thaans plus untracked metres of products marked grade B.' }) + '</div>';
+
+      html += section('Customers', can('customers') ? '<a class="btn ghost small" href="#/customers">All customers</a>' : '') + '<div class="kpis">' +
+        kpi('Total customers', n0(cu.total)) + kpi('Bought in period', n0(cu.buyers)) + kpi('New', n0(cu.new), { tip: 'First order placed in this period.' }) + kpi('Returning', n0(cu.returning)) +
+        kpi('Retention', cu.retention == null ? '—' : cu.retention + '%', { sub: cu.retention_base ? 'of ' + cu.retention_base + ' previous-period buyers' : 'No buyers in the previous period', tip: 'Share of the previous period’s customers who ordered again in this period.' }) + '</div>';
+
+      var best = function (rows, shade) {
+        if (!rows.length) return empty('No sales in this period', '', 'chart');
+        var max = rows[0].revenue || 1;
+        return '<ul class="list">' + rows.map(function (r, i) { return '<li><span class="rank">' + (i + 1) + '</span><span class="grow">' + (shade && r.hex ? '<i class="swatch" style="background:' + esc(r.hex) + '"></i>' : '') + esc(r.name) + (shade && r.colour ? ' <span class="muted">' + esc(r.colour) + '</span>' : '') + '<span class="meter"><i style="width:' + (r.revenue / max * 100).toFixed(1) + '%"></i></span></span><span class="num">' + money(r.revenue) + '<span class="sub">' + [r.pieces ? n0(r.pieces) + ' pcs' : '', r.metres ? metres(r.metres) : ''].filter(Boolean).join(' · ') + '</span></span></li>'; }).join('') + '</ul>';
+      };
+      html += '<div class="grid3" style="margin-top:26px"><div class="card"><h3>Best-selling articles</h3>' + best(d.best_articles) + '</div><div class="card"><h3>Best-selling shades</h3>' + best(d.best_shades, true) + '</div>' +
+        '<div class="card"><h3>Stock by category</h3>' + (inv.distribution.length ? hbars(inv.distribution, function (r) { return r.category; }, function (r) { return r.value; }, function (r) { return [r.metres ? metres(r.metres) : '', r.pieces ? n0(r.pieces) + ' pcs' : ''].filter(Boolean).join(' · ') || '0'; }) + '<p class="muted small" style="margin-top:8px">Bar length shows retail value.</p>' : empty('No active stock')) + '</div></div>';
+
+      html += '<div class="grid2"><div class="card flush"><div class="card-h"><h3>Recent orders</h3><a href="#/orders" class="small">View all</a></div>' + (d.recent_orders.length ? '<div class="tbl"><table><tbody>' + d.recent_orders.map(function (o) { return '<tr class="click" data-go="#/orders/' + o.id + '"><td><b>' + esc(o.ref) + '</b><span class="sub">' + esc(o.name) + (o.city ? ', ' + esc(o.city) : '') + ' · ' + ago(o.created_at) + '</span></td><td>' + stTag(o.status) + ' ' + payTag(o) + '</td><td class="num">' + money(o.total) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('No orders yet')) + '</div>' +
+        '<div class="card flush"><div class="card-h"><h3>Low-stock alerts</h3>' + (can('inventory') ? '<a href="#/inventory" class="small">Inventory</a>' : '') + '</div>' + (inv.alerts.length ? '<div class="tbl"><table><tbody>' + inv.alerts.map(function (p) { return '<tr class="click" data-go="#/' + (can('inventory') ? 'inventory' : 'products') + '/' + p.id + '"><td><i class="swatch" style="background:' + esc(p.colour_hex) + '"></i>' + esc(p.title) + '<span class="sub">' + esc(p.code) + '</span></td><td>' + (p.level === 'out' ? '<span class="tag dark">Out of stock</span>' : '<span class="tag blue">Low</span>') + '</td><td class="num">' + n0(p.stock) + ' pcs' + (p.price_per_m ? '<span class="sub">' + metres(p.stock_m) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing is running low', '', 'box')) + '</div></div>';
+
+      html += '<div class="grid2">' + (money_ok ? '<div class="card flush"><div class="card-h"><h3>Recent transactions</h3>' + (can('finance') ? '<a href="#/finance" class="small">Finance</a>' : '') + '</div>' + (d.transactions.length ? '<div class="tbl"><table><tbody>' + d.transactions.map(function (t) { return '<tr class="click" data-go="#/orders/' + t.order_id + '"><td><b>' + (t.kind === 'payment' ? 'Payment' : t.kind === 'refund' ? 'Refund' : 'Failed payment') + '</b><span class="sub">' + esc(t.ref) + ' · ' + esc(t.method || 'Method not recorded') + '</span></td><td class="muted small">' + when(t.at) + '</td><td class="num">' + (t.kind === 'refund' ? '−' : '') + money(t.amount) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('No payments recorded yet', 'Payments appear here when you confirm them on an order.', 'card')) + '</div>' : '') +
+        '<div class="card"><h3>Top customers in this period</h3>' + (cu.top.length ? '<ul class="list">' + cu.top.map(function (t, i) { return '<li><span class="rank">' + (i + 1) + '</span><span class="grow">' + esc(t.name) + '<span class="sub">' + t.orders + (t.orders === 1 ? ' order' : ' orders') + '</span></span><span class="num">' + money(t.spent) + '</span></li>'; }).join('') + '</ul>' : empty('No customers in this period', '', 'users')) + '</div></div>';
+      view.innerHTML = html;
+      bindRange('');
     });
   };
-  function stat(v, label, alert, href) { var inner = '<b>' + esc(v) + '</b><span>' + label + '</span>'; return href ? '<a class="stat' + (alert ? ' alert' : '') + '" href="' + href + '">' + inner + '</a>' : '<div class="stat">' + inner + '</div>'; }
 
-  /* orders */
+  /* ================= ORDERS ================= */
   pages.orders = function (arg, qs) {
-    var st = qs.get('status') || '', q = qs.get('q') || '';
-    return api('/orders?status=' + encodeURIComponent(st) + '&q=' + encodeURIComponent(q)).then(function (list) {
-      if (q && list.length === 1) { location.replace('#/orders/' + list[0].id); return; }
-      view.innerHTML = '<h1>Orders</h1><form class="tools" id="of"><label>Search<input name="q" value="' + esc(q) + '" placeholder="Reference, name, phone or city"></label><label>Show<select name="status">' +
-        [['', 'All'], ['unpaid', 'Waiting for payment'], ['late', 'Hold time passed, not paid']].concat(Object.keys(STATUS).map(function (k) { return [k, STATUS[k]]; })).map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === st ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
-        '</select></label><button>Search</button><a class="btn ghost" href="' + BASE + '/orders.csv">Download all as CSV</a></form>' +
-        (list.length ? '<div class="wrapt"><table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th class="num">Total</th><th>Placed</th></tr></thead><tbody>' + list.map(function (o) {
-          var late = o.paid_amount === 0 && ['new', 'confirmed', 'packed'].indexOf(o.status) > -1 && new Date(o.hold_until.replace(' ', 'T') + 'Z') < new Date();
-          return '<tr class="click" data-id="' + o.id + '"><td><b>' + esc(o.ref) + '</b><br><span class="muted">' + o.items + (o.items === 1 ? ' item' : ' items') + ', ' + (o.method === 'pickup' ? 'pickup' : 'delivery') + '</span></td><td>' + esc(o.name) + '<br><span class="muted">' + esc(o.phone) + ', ' + esc(o.city) + '</span></td><td>' + tagFor(o) + (late ? '<br><span class="muted">Hold time passed</span>' : '') + '</td><td class="num">' + money(o.total) + '</td><td>' + when(o.created_at) + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : '<p class="muted">No orders match.</p>');
-      $('#of').onsubmit = function (e) { e.preventDefault(); var f = formData(e.target); location.hash = '#/orders?status=' + f.status + '&q=' + encodeURIComponent(f.q); };
-      $$('tr[data-id]').forEach(function (tr) { tr.onclick = function () { location.hash = '#/orders/' + tr.getAttribute('data-id'); }; });
+    if (/^\d+$/.test(arg)) return orderPage(arg);
+    var st = qs.get('status') || '', q = qs.get('q') || '', pay = qs.get('pay') || '', from = qs.get('from') || '', to = qs.get('to') || '';
+    var params = 'status=' + encodeURIComponent(st) + '&q=' + encodeURIComponent(q) + '&pay=' + pay + '&from=' + from + '&to=' + to;
+    return api('/orders?' + params).then(function (list) {
+      var tabs = [['', 'All'], ['open', 'Open']].concat(Object.keys(ST).map(function (k) { return [k, ST[k]]; }));
+      view.innerHTML = head('Orders', 'Newest first. Open an order to move it along, take payment or print documents.', dl(BASE + '/orders.csv?' + params, 'Export CSV')) +
+        '<nav class="tabs">' + tabs.map(function (t) { return '<a href="#/orders?status=' + t[0] + '"' + (t[0] === st ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('') + '</nav>' +
+        '<form class="tools" id="of"><input type="hidden" name="status" value="' + esc(st) + '"><input class="search" name="q" value="' + esc(q) + '" placeholder="Search order, name, phone, city or email" aria-label="Search">' +
+        '<select name="pay" aria-label="Payment">' + [['', 'Any payment'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === pay ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<input type="date" name="from" value="' + esc(from) + '" aria-label="From"><input type="date" name="to" value="' + esc(to) + '" aria-label="To"><button class="ghost">Filter</button>' + (q || pay || from || to ? '<a href="#/orders?status=' + st + '" class="small">Clear</a>' : '') + '</form>' +
+        '<div class="card flush">' + (list.length ? '<div class="tbl"><table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Payment</th><th class="num">Items</th><th class="num">Total</th><th>Placed</th></tr></thead><tbody>' + list.map(function (o) {
+          return '<tr class="click" data-go="#/orders/' + o.id + '"><td><b>' + esc(o.ref) + '</b><span class="sub">' + (o.method === 'pickup' ? 'Pickup' : 'Delivery') + '</span></td><td>' + esc(o.name) + '<span class="sub">' + esc(o.phone) + (o.city ? ' · ' + esc(o.city) : '') + '</span></td><td>' + stTag(o.status) + '</td><td>' + payTag(o) + '</td><td class="num">' + o.items + '</td><td class="num">' + money(o.total) + '</td><td class="nowrap">' + when(o.created_at) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' + (list.length >= 500 ? '<p class="muted small" style="padding:10px 20px">Showing the latest 500. Narrow the dates to see older orders.</p>' : '') : empty('No orders match', st || q ? 'Try another filter.' : 'Orders from the shop appear here.', 'bag')) + '</div>';
+      $('#of').onsubmit = function (e) { e.preventDefault(); var f = formData(e.target); location.hash = '#/orders?status=' + f.status + '&q=' + encodeURIComponent(f.q) + '&pay=' + f.pay + '&from=' + f.from + '&to=' + f.to; };
     });
   };
 
   function orderPage(id) {
     return api('/orders/' + id).then(function (o) {
-      var due = o.total - o.paid_amount, wa = String(o.phone).replace(/\D/g, '').replace(/^0/, '92');
-      view.innerHTML = '<p><a href="#/orders">← Orders</a></p><h1>' + esc(o.ref) + ' ' + tagFor(o) + '</h1><div class="cols"><div>' +
-        '<div class="card"><h3>Items</h3><table><tbody>' + o.items.map(function (i) { return '<tr><td>' + esc(i.title) + '<br><span class="muted">' + esc(i.code) + '</span></td><td>' + i.qty + ' ' + (i.unit === 'metre' ? 'm' : i.qty === 1 ? 'piece' : 'pieces') + ' × ' + money(i.price) + '</td><td class="num">' + money(i.line_total) + '</td></tr>'; }).join('') +
-        '<tr><td colspan="2">Subtotal</td><td class="num">' + money(o.subtotal) + '</td></tr>' + (o.discount ? '<tr><td colspan="2">Discount ' + esc(o.discount_code) + '</td><td class="num">−' + money(o.discount) + '</td></tr>' : '') +
-        '<tr><td colspan="2">' + esc(o.shipping_note || 'Delivery') + '</td><td class="num">' + money(o.shipping) + '</td></tr><tr><td colspan="2"><b>Total</b></td><td class="num"><b>' + money(o.total) + '</b></td></tr>' +
-        '<tr><td colspan="2">Paid' + (o.payment_method ? ' by ' + esc(o.payment_method) : '') + (o.payment_ref ? ', ref ' + esc(o.payment_ref) : '') + '</td><td class="num">' + money(o.paid_amount) + '</td></tr>' + (o.refunded ? '<tr><td colspan="2">Refunded</td><td class="num">−' + money(o.refunded) + '</td></tr>' : '') + '</tbody></table></div>' +
-        '<div class="card"><h3>Customer</h3><dl class="kv"><dt>Name</dt><dd>' + esc(o.name) + '</dd><dt>Phone</dt><dd><a href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener">' + esc(o.phone) + '</a></dd><dt>City</dt><dd>' + esc(o.city) + '</dd><dt>Get it by</dt><dd>' + (o.method === 'pickup' ? 'Pickup in Lahore' : 'Delivery') + '</dd>' + (o.address ? '<dt>Address</dt><dd>' + esc(o.address) + '</dd>' : '') + (o.note ? '<dt>Note</dt><dd>' + esc(o.note) + '</dd>' : '') + '<dt>Placed</dt><dd>' + when(o.created_at) + '</dd>' + (o.paid_amount === 0 && o.status !== 'cancelled' ? '<dt>Hold until</dt><dd>' + when(o.hold_until) + '</dd>' : '') + '</dl>' + (o.customer ? '<p><a href="#/customers/' + esc(o.customer.phone) + '">' + o.customer.orders + (o.customer.orders === 1 ? ' order' : ' orders') + ' from this customer</a></p>' : '') + '</div>' +
-        '<div class="card"><h3>History</h3><ul class="events">' + o.events.map(function (e) { return '<li><span class="muted">' + when(e.at) + '</span> ' + esc(e.text) + '</li>'; }).join('') + '</ul></div></div><div>' +
-        (o.status === 'cancelled' ? '<div class="card"><p>This order is cancelled.</p></div>' :
-          '<form class="card" id="st"><h3>Fulfilment</h3><label>Status<select name="status">' + Object.keys(STATUS).filter(function (k) { return k !== 'cancelled'; }).map(function (k) { return '<option value="' + k + '"' + (k === o.status ? ' selected' : '') + '>' + STATUS[k] + '</option>'; }).join('') + '</select></label>' +
-          field('Courier', 'courier', o.courier, 'maxlength="60" placeholder="For example TCS or Leopards"') + field('Tracking number', 'tracking', o.tracking, 'maxlength="80"') + area('Private notes', 'admin_notes', o.admin_notes, 'maxlength="2000"') + '<button>Save</button></form>' +
-          (due > 0 ? '<form class="card" id="pay"><h3>Record a payment</h3><p class="muted">Check the money has reached your account before you record it.</p><div class="row2">' + field('Amount (PKR)', 'amount', due, 'type="number" min="1" required') + '<label>Paid by<select name="method"><option>Raast</option><option>Bank transfer</option><option>Cash on delivery</option><option>Cash</option><option>Other</option></select></label></div>' + field('Payment reference', 'reference', '', 'maxlength="80" placeholder="Transaction ID from the screenshot"') + '<button>Mark as paid</button></form>' : '') +
-          '<div class="card"><h3>Cancel order</h3><p class="muted">' + (['shipped', 'delivered'].indexOf(o.status) > -1 ? 'This order has shipped, so stock is not put back.' : 'The pieces go back on sale.') + '</p><button type="button" class="danger" id="cancel">Cancel order</button></div>') +
-        (o.paid_amount - o.refunded > 0 ? '<form class="card" id="refund"><h3>Record a refund</h3><p class="muted">Send the money back first, then record it here.</p>' + field('Amount (PKR)', 'amount', '', 'type="number" min="1" max="' + (o.paid_amount - o.refunded) + '" required') + field('Reason', 'note', '', 'maxlength="200"') + '<button class="danger">Record refund</button></form>' : '') +
-        '</div></div>';
-      var post = function (what, data, ok) { return api('/orders/' + id + '/' + what, { method: 'POST', body: data }).then(function () { toast(ok); orderPage(id); }).catch(fail); };
-      var s = $('#st'); if (s) s.onsubmit = function (e) { e.preventDefault(); post('status', formData(s), 'Saved.'); };
-      var p = $('#pay'); if (p) p.onsubmit = function (e) { e.preventDefault(); post('pay', formData(p), 'Payment recorded.'); };
-      var r = $('#refund'); if (r) r.onsubmit = function (e) { e.preventDefault(); if (confirm('Record a refund of ' + money(r.amount.value) + '?')) post('refund', formData(r), 'Refund recorded.'); };
-      var c = $('#cancel'); if (c) c.onclick = function () { var why = prompt('Cancel ' + o.ref + '? Add a reason (optional):'); if (why !== null) post('cancel', { reason: why }, 'Order cancelled.'); };
+      var paid = o.paid_amount - o.refunded, due = Math.max(0, o.total - paid), closed = o.status === 'cancelled' || o.status === 'refunded';
+      var nextLabel = { confirmed: 'Confirm order', processing: 'Start processing', ready: 'Ready for dispatch', dispatched: 'Mark dispatched', delivered: 'Mark delivered' };
+      var html = head(esc(o.ref) + ' ' + stTag(o.status) + ' ' + payTag(o), 'Placed ' + when(o.created_at) + ' · ' + (o.method === 'pickup' ? 'Pickup in Lahore' : 'Delivery') + (o.hold_until && !o.paid_amount && !closed ? ' · held until ' + when(o.hold_until) : ''),
+        '<div class="actions"><a class="btn ghost small" href="/secure-admin-portal/print/invoice/' + o.id + '" target="_blank" rel="noopener">' + icon('print') + 'Invoice</a><a class="btn ghost small" href="/secure-admin-portal/print/slip/' + o.id + '" target="_blank" rel="noopener">' + icon('print') + 'Packing slip</a><a class="btn ghost small" href="' + wa(o.phone) + '" target="_blank" rel="noopener">WhatsApp</a></div>');
+      html += '<div class="split"><div>';
+      html += '<div class="card flush"><h3>Items</h3><div class="tbl"><table><thead><tr><th>Item</th><th>Shade</th><th>Grade</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>' + o.items.map(function (i) {
+        return '<tr' + (i.product_id && can('products') ? ' class="click" data-go="#/products/' + i.product_id + '"' : '') + '><td>' + esc(i.title) + '<span class="sub">' + esc(i.code) + (i.category ? ' · ' + esc(i.category) : '') + '</span></td><td>' + esc(i.colour || '—') + '</td><td>' + esc(i.grade || '—') + '</td><td class="num">' + qty(i.qty, i.unit) + '</td><td class="num">' + money(i.price) + (i.unit === 'metre' ? '/m' : '') + '</td><td class="num">' + money(i.line_total) + '</td></tr>';
+      }).join('') + '</tbody></table></div><div style="padding:14px 20px 18px"><dl class="kv"><dt>Subtotal</dt><dd>' + money(o.subtotal) + '</dd>' + (o.discount ? '<dt>Discount ' + esc(o.discount_code || '') + '</dt><dd>−' + money(o.discount) + '</dd>' : '') + '<dt>' + esc(o.shipping_note || 'Delivery') + '</dt><dd>' + money(o.shipping) + '</dd><dt class="total">Total</dt><dd class="total">' + money(o.total) + '</dd><dt>Paid</dt><dd>' + money(o.paid_amount) + '</dd>' + (o.refunded ? '<dt>Refunded</dt><dd>−' + money(o.refunded) + '</dd>' : '') + '<dt class="total">Balance due</dt><dd class="total">' + money(due) + '</dd></dl></div></div>';
+      html += '<form class="card" id="cf"><h3>Customer and delivery</h3><div class="row2">' + field('Name', 'name', o.name, 'required maxlength="80"') + field('Phone', 'phone', o.phone, 'required maxlength="20"') + field('Email', 'email', o.email, 'type="email" maxlength="120"') + field('City', 'city', o.city, 'maxlength="60"') + '</div>' + area('Address', 'address', o.address, 'maxlength="400"') +
+        '<div class="row3">' + field('Delivery charge, PKR', 'shipping', o.shipping, 'type="number" min="0"') + field('Courier', 'courier', o.courier, 'maxlength="60"') + field('Tracking number', 'tracking', o.tracking, 'maxlength="80"') + '</div>' + area('Private notes', 'admin_notes', o.admin_notes, 'maxlength="2000" placeholder="Only staff see this"') +
+        (o.note ? '<p class="note grey"><b>Customer note:</b> ' + esc(o.note) + '</p>' : '') + (o.customer ? '<p class="small"><a href="#/customers/' + esc(o.customer.phone) + '">Customer profile: ' + o.customer.orders + ' orders</a></p>' : '') + '<p class="err" role="alert"></p><button>Save changes</button></form>';
+      html += '<div class="grid2"><div class="card"><h3>History</h3><ul class="timeline">' + o.events.map(function (e) { return '<li>' + esc(e.text) + '<small>' + when(e.at) + (e.user ? ' · ' + esc(e.user) : '') + '</small></li>'; }).join('') + '</ul></div>' +
+        '<div class="card"><h3>Stock movements</h3>' + (o.moves.length ? '<ul class="list">' + o.moves.map(function (m) { return '<li><span>' + (m.kind === 'sale' ? 'Taken' : m.kind === 'release' ? 'Returned' : esc(m.kind)) + (m.thaan_code ? ' · thaan ' + esc(m.thaan_code) : '') + '<span class="sub">' + when(m.at) + '</span></span><span class="num">' + (m.qty > 0 ? '+' : '') + (m.unit === 'metre' ? metres(m.qty) : n0(m.qty) + ' pcs') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">No stock recorded.</p>') + '</div></div>';
+      html += '</div><div>';
+      html += '<div class="card"><h3>Fulfilment</h3><p>' + stTag(o.status) + '</p>' + (o.next.length ? '<div class="actions">' + o.next.map(function (s, i) { return '<button type="button" class="' + (i ? 'ghost small' : 'blue') + '" data-st="' + s + '">' + (nextLabel[s] || ST[s]) + '</button>'; }).join('') + '</div>' : '<p class="muted small">' + (closed ? 'This order is closed.' : 'Nothing further to do.') + '</p>') +
+        (!closed && o.status !== 'delivered' ? '<p style="margin:14px 0 0"><button type="button" class="danger small" id="cancel">Cancel order</button></p>' : '') + (o.cancel_reason ? '<p class="muted small" style="margin-top:10px">Reason: ' + esc(o.cancel_reason) + '</p>' : '') + '</div>';
+      html += '<div class="card"><h3>Payment</h3><dl class="kv"><dt>Total</dt><dd>' + money(o.total) + '</dd><dt>Received</dt><dd>' + money(paid) + '</dd><dt class="total">Balance due</dt><dd class="total">' + money(due) + '</dd></dl>' +
+        (o.payments.length ? '<ul class="list" style="margin-top:12px">' + o.payments.map(function (p) { return '<li><span>' + (p.kind === 'payment' ? 'Received' : p.kind === 'refund' ? 'Refunded' : 'Failed') + ' · ' + esc(p.method || 'method not recorded') + '<span class="sub">' + when(p.at) + (p.reference ? ' · ref ' + esc(p.reference) : '') + (p.user ? ' · ' + esc(p.user) : '') + (p.note ? ' · ' + esc(p.note) : '') + '</span></span><span class="num">' + (p.kind === 'refund' ? '−' : '') + money(p.amount) + '</span></li>'; }).join('') + '</ul>' : '') +
+        '<div class="actions" style="margin-top:14px">' + (o.can_pay && !closed && due > 0 ? '<button type="button" class="blue small" id="pay">Record payment</button><button type="button" class="ghost small" id="failed">Payment failed</button>' : '') + (o.can_refund && paid > 0 ? '<button type="button" class="ghost small" id="refund">Refund</button>' : '') + '</div>' +
+        (o.can_pay ? '<p class="muted small" style="margin-top:12px">Only record a payment after you have seen it arrive in the bank or Raast app. Each one is logged with your name.</p>' : '') + '</div>';
+      html += '</div></div>';
+      view.innerHTML = html;
+      var reload = function (msg) { return function () { toast(msg); orderPage(id); pulse(); }; };
+      bind($('#cf'), function (d) { return api('/orders/' + id, { method: 'PUT', body: d }); }, reload('Saved.'));
+      $$('[data-st]').forEach(function (b) { b.onclick = function () { b.disabled = true; api('/orders/' + id + '/status', { method: 'POST', body: { status: b.getAttribute('data-st') } }).then(reload('Status updated.')).catch(function (e) { b.disabled = false; fail(e); }); }; });
+      var methods = ['Raast', 'Bank transfer', 'Cash on delivery', 'Cash', 'Card', 'Other'];
+      var c;
+      if ((c = $('#pay'))) c.onclick = function () { act('Record payment', '<p class="muted">Balance due: ' + money(due) + '</p><div class="row2">' + field('Amount, PKR', 'amount', due, 'type="number" min="1" max="' + due + '" required') + select('Method', 'method', methods, o.payment_method || 'Raast') + '</div>' + field('Bank or Raast reference', 'reference', '', 'maxlength="80" placeholder="Transaction ID from the bank app"') + field('Note', 'note', '', 'maxlength="300"') + '<label class="check"><input type="checkbox" name="seen" required> I have seen this money arrive</label>', 'Record payment', function (v) { return api('/orders/' + id + '/pay', { method: 'POST', body: v }).then(reload('Payment recorded.')); }, 'blue'); };
+      if ((c = $('#failed'))) c.onclick = function () { act('Payment failed', field('Amount tried, PKR', 'amount', '', 'type="number" min="0"') + select('Method', 'method', methods, 'Raast') + field('Reference', 'reference', '', 'maxlength="80"') + field('What happened', 'note', '', 'required maxlength="300"'), 'Record', function (v) { return api('/orders/' + id + '/failed', { method: 'POST', body: v }).then(reload('Recorded.')); }); };
+      if ((c = $('#refund'))) c.onclick = function () { act('Refund', '<p class="muted">Up to ' + money(paid) + ' can be refunded.</p><div class="row2">' + field('Amount, PKR', 'amount', paid, 'type="number" min="1" max="' + paid + '" required') + select('Method', 'method', methods, 'Bank transfer') + '</div>' + field('Reference', 'reference', '', 'maxlength="80"') + field('Reason', 'note', '', 'required minlength="3" maxlength="300"') + '<label class="check"><input type="checkbox" name="restock"> Put the stock back on sale (full refunds only)</label>', 'Record refund', function (v) { return api('/orders/' + id + '/refund', { method: 'POST', body: v }).then(reload('Refund recorded.')); }, 'danger'); };
+      if ((c = $('#cancel'))) c.onclick = function () { act('Cancel ' + esc(o.ref) + '?', area('Reason', 'reason', '', 'maxlength="300" placeholder="Optional"') + (o.status === 'dispatched' ? '<p class="note grey">This order was dispatched. Stock is not put back automatically.</p>' : '<label class="check"><input type="checkbox" name="restock" checked> Put the stock back on sale</label>') + (paid > 0 ? '<p class="note">' + money(paid) + ' was paid. Record a refund after cancelling if money goes back.</p>' : ''), 'Cancel order', function (v) { return api('/orders/' + id + '/cancel', { method: 'POST', body: v }).then(reload('Order cancelled.')); }, 'danger'); };
     });
   }
 
-  /* products */
-  var products = [];
-  pages.products = function (arg) {
+  /* ================= PRODUCTS ================= */
+  var productCache = [];
+  pages.products = function (arg, qs) {
+    if (arg) return productForm(arg, qs);
+    var st = qs.get('status') || '', q = (qs.get('q') || '').toLowerCase(), cat = qs.get('cat') || '';
     return api('/products').then(function (list) {
-      products = list;
-      if (arg === 'new') return productForm(null);
-      if (arg) { var p = list.filter(function (x) { return x.slug === arg; })[0]; if (p) return productForm(p); }
-      view.innerHTML = '<h1>Products</h1><div class="tools"><a class="btn" href="#/products/new">Add a product</a><span class="muted">' + list.length + ' products. Changes to price and stock show in the shop straight away.</span></div>' +
-        '<div class="wrapt"><table><thead><tr><th></th><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Stock</th><th>Shop</th></tr></thead><tbody>' + list.map(function (p) {
-          return '<tr class="click" data-slug="' + esc(p.slug) + '"><td>' + (p.images[0] ? '<img class="thumb" src="' + esc(p.images[0].small || p.images[0].src) + '" alt="">' : '') + '</td><td><b>' + esc(p.title) + '</b><br><span class="muted"><i class="sw" style="background:' + esc(p.colour_hex) + '"></i>' + esc(p.colour) + ' · ' + esc(p.code) + '</span></td><td>' + esc(p.quality) + '</td><td class="num">' + money(p.price_pkr) + (p.price_per_m ? '<br><span class="muted">' + money(p.price_per_m) + ' / m</span>' : '') + '</td><td class="num">' + p.stock + (p.price_per_m ? '<br><span class="muted">' + p.stock_m + ' m</span>' : '') + '</td><td>' + (p.visible ? '<span class="tag' + (p.status === 'available' ? ' blue' : '') + '">' + { available: 'Available', reserved: 'Reserved', sold: 'Sold out' }[p.status] + '</span>' : '<span class="tag dark">Hidden</span>') + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
-      $$('tr[data-slug]').forEach(function (tr) { tr.onclick = function () { location.hash = '#/products/' + tr.getAttribute('data-slug'); }; });
+      productCache = list;
+      var counts = { '': list.length }; list.forEach(function (p) { counts[p.status] = (counts[p.status] || 0) + 1; });
+      var cats = list.map(function (p) { return p.quality; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
+      var rows = list.filter(function (p) { return (!st || p.status === st) && (!cat || p.quality === cat) && (!q || (p.title + ' ' + p.code + ' ' + (p.article || '') + ' ' + p.colour).toLowerCase().indexOf(q) >= 0); });
+      var link = function (s) { return '#/products?status=' + s + (cat ? '&cat=' + encodeURIComponent(cat) : '') + (q ? '&q=' + encodeURIComponent(q) : ''); };
+      view.innerHTML = head('Products', 'Each row is one shade. Shades with the same article name are grouped on the shop.', '<a class="btn blue" href="#/products/new">' + icon('plus') + 'Add product</a>') +
+        '<nav class="tabs">' + [['', 'All'], ['active', 'Active'], ['draft', 'Draft'], ['archived', 'Archived']].map(function (t) { return '<a href="' + link(t[0]) + '"' + (t[0] === st ? ' class="on"' : '') + '>' + t[1] + '<span>' + (counts[t[0]] || 0) + '</span></a>'; }).join('') + '</nav>' +
+        '<form class="tools" id="pf"><input class="search" name="q" value="' + esc(q) + '" placeholder="Search name, SKU, article or shade" aria-label="Search"><select name="cat" aria-label="Category"><option value="">All categories</option>' + cats.map(function (c) { return '<option' + (c === cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select><button class="ghost">Filter</button></form>' +
+        '<form class="bulk" id="bulk" hidden><b id="bulk-n"></b><select name="action" aria-label="Bulk action"><option value="status:active">Set active</option><option value="status:draft">Set draft</option><option value="status:archived">Archive</option><option value="visible:1">Show in shop</option><option value="visible:0">Hide from shop</option><option value="category">Change category to…</option><option value="grade">Set grade (A, B or empty)…</option><option value="price_pct">Change prices by %…</option><option value="price_set">Set piece price to…</option></select><input name="value" placeholder="Value" aria-label="Value" hidden><button class="blue small">Apply</button><button type="button" class="ghost small" id="bulk-x">Clear</button></form>' +
+        '<div class="card flush">' + (rows.length ? '<div class="tbl"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select all"></th><th></th><th>Product</th><th>Category</th><th>Status</th><th class="num">Price</th><th class="num">Stock</th><th>Shop</th></tr></thead><tbody>' + rows.map(function (p) {
+          var im = p.images[0];
+          return '<tr class="click" data-go="#/products/' + p.id + '"><td><input type="checkbox" class="sel" value="' + p.id + '" aria-label="Select"></td><td>' + (im ? '<img class="thumb" src="' + esc(im.small || im.src) + '" alt="" loading="lazy">' : '<span class="thumb" style="background:' + esc(p.colour_hex) + '"></span>') + '</td><td><b>' + esc(p.title) + '</b><span class="sub"><i class="swatch" style="background:' + esc(p.colour_hex) + '"></i>' + esc(p.code) + (p.grade ? ' · Grade ' + p.grade : '') + '</span></td><td>' + esc(p.quality) + (p.fabric_type ? '<span class="sub">' + esc(p.fabric_type) + '</span>' : '') + '</td><td>' + '<span class="tag' + (p.status === 'active' ? ' blue' : '') + '">' + PSTAT[p.status] + '</span></td><td class="num">' + money(p.price_pkr) + (p.price_per_m ? '<span class="sub">' + money(p.price_per_m) + '/m</span>' : '') + '</td><td class="num">' + n0(p.stock) + ' pcs' + (p.price_per_m || p.stock_m ? '<span class="sub">' + metres(p.stock_m) + '</span>' : '') + '</td><td>' + (p.status === 'active' && p.visible ? (p.status_sale === 'available' ? '<span class="tag blue">On sale</span>' : p.status_sale === 'reserved' ? '<span class="tag">Reserved</span>' : '<span class="tag dark">Sold out</span>') : '<span class="tag plain">Hidden</span>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : empty('No products match', '', 'tag')) + '</div>';
+      $('#pf').onsubmit = function (e) { e.preventDefault(); var f = formData(e.target); location.hash = '#/products?status=' + st + '&cat=' + encodeURIComponent(f.cat) + '&q=' + encodeURIComponent(f.q); };
+      var bulk = $('#bulk'), sel = function () { return $$('.sel:checked').map(function (c) { return Number(c.value); }); };
+      var sync = function () { var n = sel().length; bulk.hidden = !n; $('#bulk-n').textContent = n + ' selected'; };
+      $$('.sel').forEach(function (c) { c.onchange = sync; });
+      var all = $('#all'); if (all) all.onchange = function () { $$('.sel').forEach(function (c) { c.checked = all.checked; }); sync(); };
+      bulk.action.onchange = function () { var v = bulk.action.value; bulk.value.hidden = v.indexOf(':') > 0; bulk.value.placeholder = v === 'price_pct' ? 'e.g. 10 or -5' : v === 'price_set' ? 'PKR' : v === 'grade' ? 'A, B or empty' : 'Category'; };
+      $('#bulk-x').onclick = function () { $$('.sel').forEach(function (c) { c.checked = false; }); if (all) all.checked = false; sync(); };
+      bulk.onsubmit = function (e) {
+        e.preventDefault();
+        var a = bulk.action.value.split(':'), ids = sel(), value = a.length > 1 ? (a[0] === 'visible' ? a[1] === '1' : a[1]) : bulk.value.value.trim().toUpperCase && a[0] === 'grade' ? bulk.value.value.trim().toUpperCase() : bulk.value.value.trim();
+        if (!confirm('Apply to ' + ids.length + ' products? The change is logged.')) return;
+        api('/products/bulk', { method: 'POST', body: { ids: ids, action: a[0], value: value } }).then(function (r) { toast('Updated ' + r.count + ' products.'); route(); }).catch(fail);
+      };
     });
   };
 
-  function productForm(p) {
-    var isNew = !p, copy = /copy=(\d+)/.exec(location.hash);
-    var base = p || (copy && products.filter(function (x) { return x.id === Number(copy[1]); })[0]) || { visible: 1, stock: 1, colour_hex: '#1E3585' };
-    var cats = products.map(function (x) { return x.quality; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
-    view.innerHTML = '<p><a href="#/products">← Products</a></p><h1>' + (isNew ? 'Add a product' : esc(p.title)) + '</h1>' +
-      '<form class="card" id="pf"><div class="row2">' + field('Title', 'title', isNew && copy ? '' : base.title, 'required maxlength="80"') + field('Product code', 'code', isNew ? '' : base.code, 'required maxlength="30"') +
-      field('Category', 'quality', base.quality, 'required maxlength="60" list="cats"') + field('Design name (groups colours together)', 'article', base.article, 'maxlength="60"') + field('Finish', 'finish', base.finish, 'maxlength="60"') +
-      field('Colour name', 'colour', isNew && copy ? '' : base.colour, 'required maxlength="40"') + '<label>Swatch colour<input type="color" name="colour_hex" value="' + esc(base.colour_hex) + '"></label>' + field('Web address', 'slug', isNew ? '' : base.slug, 'maxlength="80" placeholder="Made from the title if left empty"') + '</div>' +
-      '<datalist id="cats">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
-      '<h3>Price and stock</h3><div class="row2">' + field('Price per piece (suit), PKR', 'price_pkr', base.price_pkr, 'type="number" min="1" required') + field('Pieces in stock', 'stock', base.stock, 'type="number" min="0" required') +
-      field('Price per metre, PKR (optional)', 'price_per_m', base.price_per_m, 'type="number" min="1" placeholder="Leave empty to sell whole pieces only"') + field('Metres in stock (for sale by the metre)', 'stock_m', base.stock_m || 0, 'type="number" min="0" step="0.5"') +
-      field('Piece length, metres (optional)', 'length_m', base.length_m, 'type="number" min="0.5" step="0.25"') + field('Sort order', 'sort', base.sort || 0, 'type="number"') + '</div>' +
-      '<label><input type="checkbox" name="show_stock"' + (base.show_stock ? ' checked' : '') + '>Show the number in stock on the product page</label><label><input type="checkbox" name="visible"' + (base.visible ? ' checked' : '') + '>Show this product in the shop</label>' +
-      area('Description', 'description', base.description, 'maxlength="1000"') + area('Note shown under the description', 'note', base.note, 'maxlength="500"') +
-      '<p class="err" role="alert"></p><button>' + (isNew ? 'Add product' : 'Save') + '</button></form>' +
-      (isNew ? '<p class="muted">Add photos after you save.</p>' : '<div class="card"><h3>Photos</h3><p class="muted">The first photo is the main one. Photos are resized here before upload. Use portrait photos (4:5) for the best fit.</p><div class="photos" id="ph">' + p.images.map(function (im, i) {
-        return '<figure data-id="' + im.id + '"><img src="' + esc(im.small || im.src) + '" alt=""><figcaption>' + (i ? '<button type="button" class="ghost" data-left>←</button>' : '') + '<button type="button" class="danger" data-del>Remove</button></figcaption></figure>';
-      }).join('') + '</div><p><label>Add photos<input type="file" id="up" accept="image/*" multiple></label></p></div>' +
-        '<div class="card"><h3>More</h3><p><a class="btn ghost" href="#/products/new?copy=' + p.id + '">Add another colour of this design</a> <button type="button" class="danger" id="del">Delete product</button></p><p class="muted">Products with orders cannot be deleted. Hide them instead.</p></div>');
-    var f = $('#pf');
-    f.onsubmit = function (e) {
-      e.preventDefault();
-      var d = formData(f), btn = $('button', f); btn.disabled = true;
-      api(isNew ? '/products' : '/products/' + p.id, { method: isNew ? 'POST' : 'PUT', body: d }).then(function () {
-        toast('Saved.');
-        var slug = d.slug || d.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        location.hash = '#/products/' + slug; if (!isNew) route();
-      }).catch(function (err) { $('.err', f).textContent = err.message; }).then(function () { btn.disabled = false; });
-    };
-    if (isNew) return;
-    $('#up').onchange = function (e) {
-      var files = Array.prototype.slice.call(e.target.files); if (!files.length) return;
-      toast('Uploading ' + files.length + (files.length === 1 ? ' photo…' : ' photos…'));
-      files.reduce(function (chain, file) {
-        return chain.then(function () { return shrink(file, 1600, 2000, 4 / 5).then(function (big) { return shrink(file, 800, 1000, 4 / 5).then(function (small) { var fd = new FormData(); fd.append('big', big, 'big.webp'); fd.append('small', small, 'small.webp'); return api('/products/' + p.id + '/images', { method: 'POST', form: fd }); }); }); });
-      }, Promise.resolve()).then(function () { toast('Photos added.'); route(); }).catch(function (err) { fail(err); route(); });
-    };
-    $$('#ph figure').forEach(function (fig) {
-      var id = fig.getAttribute('data-id'), del = $('[data-del]', fig), left = $('[data-left]', fig);
-      del.onclick = function () { if (confirm('Remove this photo?')) api('/images/' + id, { method: 'DELETE' }).then(route).catch(fail); };
-      if (left) left.onclick = function () {
-        var ids = $$('#ph figure').map(function (x) { return x.getAttribute('data-id'); }), i = ids.indexOf(id);
-        ids.splice(i, 1); ids.splice(i - 1, 0, id);
-        api('/products/' + p.id + '/images', { method: 'PUT', body: { order: ids } }).then(route).catch(fail);
+  function productForm(arg, qs) {
+    var isNew = arg === 'new';
+    return (productCache.length ? Promise.resolve(productCache) : api('/products')).then(function (list) {
+      productCache = list;
+      return isNew ? null : api('/products/' + arg);
+    }).then(function (p) {
+      var copy = isNew && qs.get('copy') ? productCache.filter(function (x) { return x.id === Number(qs.get('copy')); })[0] : null;
+      var b = p || (copy ? Object.assign({}, copy, { title: '', code: '', slug: '', colour: '', id: null }) : { status: 'active', visible: 1, colour_hex: '#1E3585' });
+      var cats = productCache.map(function (x) { return x.quality; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+      var arts = productCache.map(function (x) { return x.article; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+      var fabs = productCache.map(function (x) { return x.fabric_type; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+      var costs = can('products.cost');
+      var html = head(isNew ? 'New product' : esc(p.title), isNew ? (copy ? 'Copied from ' + esc(copy.title) + '. Change the shade, SKU and photos.' : 'Add one shade. Add more shades of the same article with “Add another shade”.') : esc(p.code) + ' · ' + (p.status_sale === 'available' ? 'On sale' : p.status_sale === 'reserved' ? 'Reserved' : 'Sold out'),
+        isNew ? '' : '<div class="actions"><a class="btn ghost small" href="#/products/new?copy=' + p.id + '">' + icon('plus') + 'Add another shade</a>' + (can('inventory') ? '<a class="btn ghost small" href="#/inventory/' + p.id + '">Stock &amp; thaans</a>' : '') + '<a class="btn ghost small" href="https://shop.enzolhr.com/products/' + esc(p.slug) + '/" target="_blank" rel="noopener">View in shop</a></div>');
+      html += '<form id="prf"><div class="split"><div>' +
+        '<div class="card"><h3>Article</h3><div class="row2">' + field('Product name', 'title', b.title, 'required maxlength="80" placeholder="Ayrish Black"') + field('SKU', 'code', b.code, 'required maxlength="30" placeholder="AYRISH-001"') + field('Article name', 'article', b.article, 'maxlength="60" list="arts" placeholder="Groups shades together"') + field('Category', 'quality', b.quality, 'required maxlength="60" list="cats"') + field('Fabric type', 'fabric_type', b.fabric_type, 'maxlength="60" list="fabs" placeholder="e.g. Wash & wear"') + field('Finish', 'finish', b.finish, 'maxlength="60"') + '</div>' +
+        '<datalist id="cats">' + cats.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist><datalist id="arts">' + arts.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist><datalist id="fabs">' + fabs.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+        area('Description', 'description', b.description, 'maxlength="1000"') + field('Short note on the product page', 'note', b.note, 'maxlength="500"') + '</div>' +
+        '<div class="card"><h3>Shade</h3><div class="row3">' + field('Shade name', 'colour', b.colour, 'required maxlength="40"') + '<label>Swatch<input type="color" name="colour_hex" value="' + esc(b.colour_hex || '#1E3585') + '"></label>' + select('Grade', 'grade', [['', 'Not set'], ['A', 'A grade'], ['B', 'B grade']], b.grade) + '</div></div>' +
+        '<div class="card"><h3>Pricing</h3><div class="row2">' + field('Piece price, PKR', 'price_pkr', b.price_pkr, 'type="number" min="1" required') + field('Piece length, metres', 'length_m', b.length_m, 'type="number" step="0.25" min="0.25"') + field('Price per metre, PKR', 'price_per_m', b.price_per_m, 'type="number" min="1" placeholder="Leave empty if not sold by the metre"') + '</div>' +
+        (costs ? '<div class="row2">' + field('Cost per piece, PKR', 'cost_price', b.cost_price, 'type="number" min="0" placeholder="Private"') + field('Cost per metre, PKR', 'cost_per_m', b.cost_per_m, 'type="number" min="0" placeholder="Private"') + '</div><p class="muted small">Cost prices are never shown on the shop. They are saved on each order line when sold, so profit stays accurate if costs change later.</p>' : '') + '</div>' +
+        '<div class="card"><h3>Search engine listing</h3>' + field('SEO title', 'seo_title', b.seo_title, 'maxlength="70" placeholder="Uses the product name when empty"') + area('SEO description', 'seo_desc', b.seo_desc, 'maxlength="170" placeholder="Uses the description when empty"') + field('Web address', 'slug', b.slug, 'maxlength="80" pattern="[a-z0-9-]*" placeholder="Made from the name"') + '</div>' +
+        '</div><div>' +
+        '<div class="card"><h3>Status</h3>' + select('Status', 'status', [['active', 'Active'], ['draft', 'Draft, not on the shop'], ['archived', 'Archived']], b.status) + '<label class="check"><input type="checkbox" name="visible"' + (b.visible ? ' checked' : '') + '> Show on the shop when active</label><label class="check"><input type="checkbox" name="show_stock"' + (b.show_stock ? ' checked' : '') + '> Show how many pieces are left</label>' + field('Sort order', 'sort', b.sort || 0, 'type="number"') + '</div>' +
+        '<div class="card"><h3>Stock</h3>' + (isNew ? '<div class="row2">' + field('Opening pieces', 'stock', 0, 'type="number" min="0"') + field('Opening metres', 'stock_m', 0, 'type="number" step="0.01" min="0"') + '</div><p class="muted small">Recorded in the stock log. To track thaans, add them under Inventory after saving.</p>' : '<dl class="kv"><dt>Pieces</dt><dd>' + n0(p.stock) + '</dd><dt>Metres</dt><dd>' + metres(p.stock_m) + '</dd><dt>Reserved</dt><dd>' + n0(p.figures.piece.reserved) + ' pcs · ' + metres(p.figures.metre.reserved) + '</dd><dt>Sold</dt><dd>' + n0(p.figures.piece.sold) + ' pcs · ' + metres(p.figures.metre.sold) + '</dd></dl><p class="muted small" style="margin-top:10px">Stock changes only through Inventory, so every change is logged.</p>') + '</div>' +
+        '<div class="card"><p class="err" role="alert"></p><div class="actions"><button class="blue">' + (isNew ? 'Create product' : 'Save changes') + '</button>' + (isNew ? '' : '<button type="button" class="danger" id="pdel">Delete</button>') + '</div><p class="muted small" style="margin-top:10px">Price and stock reach the shop at once. Names, photos and text appear after the next publish.</p></div>' +
+        '</div></div></form>';
+      if (!isNew) html += '<div class="card"><div class="card-h"><h3>Photos</h3><label class="btn ghost small upload">' + icon('plus') + 'Add photos<input type="file" accept="image/*" multiple id="up"></label></div><p class="muted small">The first photo is the main one. Photos are cropped to portrait (4:5) and resized in your browser before upload.</p>' + (p.images.length ? '<div class="photos" id="ph">' + p.images.map(function (im, i) { return '<figure data-id="' + im.id + '"><img src="' + esc(im.small || im.src) + '" alt=""><figcaption>' + (i ? '<button type="button" class="ghost small" data-left>←</button>' : '') + '<button type="button" class="danger small" data-del>Remove</button></figcaption></figure>'; }).join('') + '</div>' : empty('No photos yet', 'The shop uses the shade swatch until a photo is added.')) + '</div>';
+      view.innerHTML = html;
+      bind($('#prf'), function (d) { d.visible = !!d.visible; d.show_stock = !!d.show_stock; return api(isNew ? '/products' : '/products/' + p.id, { method: isNew ? 'POST' : 'PUT', body: d }); }, function (r) { toast(isNew ? 'Product created.' : 'Saved.'); productCache = []; if (isNew) location.hash = '#/products/' + r.id; else route(); });
+      if (isNew) return;
+      $('#pdel').onclick = function () { if (confirm('Delete ' + p.title + ' for good? Products with orders cannot be deleted; archive them instead.')) api('/products/' + p.id, { method: 'DELETE' }).then(function () { toast('Deleted.'); productCache = []; location.hash = '#/products'; }).catch(fail); };
+      $('#up').onchange = function (e) {
+        var files = Array.prototype.slice.call(e.target.files); if (!files.length) return;
+        toast('Uploading ' + files.length + (files.length === 1 ? ' photo…' : ' photos…'));
+        files.reduce(function (chain, file) {
+          return chain.then(function () { return shrink(file, 1600, 2000, 4 / 5).then(function (big) { return shrink(file, 800, 1000, 4 / 5).then(function (small) { var fd = new FormData(); fd.append('big', big, 'big.webp'); fd.append('small', small, 'small.webp'); return api('/products/' + p.id + '/images', { method: 'POST', form: fd }); }); }); });
+        }, Promise.resolve()).then(function () { toast('Photos added.'); route(); }).catch(function (err) { fail(err); route(); });
       };
+      $$('#ph figure').forEach(function (fig) {
+        var id = fig.getAttribute('data-id');
+        $('[data-del]', fig).onclick = function () { if (confirm('Remove this photo?')) api('/images/' + id, { method: 'DELETE' }).then(route).catch(fail); };
+        var l = $('[data-left]', fig); if (l) l.onclick = function () { var ids = $$('#ph figure').map(function (x) { return x.getAttribute('data-id'); }), i = ids.indexOf(id); ids.splice(i, 1); ids.splice(i - 1, 0, id); api('/products/' + p.id + '/images', { method: 'PUT', body: { order: ids } }).then(route).catch(fail); };
+      });
     });
-    $('#del').onclick = function () { if (confirm('Delete ' + p.title + ' for good?')) api('/products/' + p.id, { method: 'DELETE' }).then(function () { toast('Deleted.'); location.hash = '#/products'; }).catch(fail); };
   }
 
   // Resize and crop a photo in the browser, so uploads are small and the same shape as the shop's photos.
   function shrink(file, w, h, ratio) {
     return createImageBitmap(file).then(function (bmp) {
       var sw = bmp.width, sh = bmp.height, sx = 0, sy = 0;
-      if (ratio) { if (sw / sh > ratio) { sx = (sw - sh * ratio) / 2; sw = sh * ratio; } else { sh = sw / ratio; } } // crop the sides, or the bottom
+      if (ratio) { if (sw / sh > ratio) { sx = (sw - sh * ratio) / 2; sw = sh * ratio; } else { sh = sw / ratio; } }
       var scale = Math.min(1, w / sw), c = document.createElement('canvas');
       c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
       c.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
@@ -213,141 +465,280 @@
     });
   }
 
-  /* customers */
-  pages.customers = function (arg, qs) {
-    var q = qs.get('q') || '';
-    return api('/customers?q=' + encodeURIComponent(q)).then(function (list) {
-      view.innerHTML = '<h1>Customers</h1><p class="muted">A customer is added when they place their first order. They are matched by phone number.</p><form class="tools" id="sf"><label>Search<input name="q" value="' + esc(q) + '" placeholder="Name, phone or city"></label><button>Search</button></form>' +
-        (list.length ? '<div class="wrapt"><table><thead><tr><th>Name</th><th>Phone</th><th>City</th><th class="num">Orders</th><th class="num">Paid</th><th>Last order</th></tr></thead><tbody>' + list.map(function (c) { return '<tr class="click" data-p="' + esc(c.phone) + '"><td>' + esc(c.name) + '</td><td>+' + esc(c.phone) + '</td><td>' + esc(c.city) + '</td><td class="num">' + c.orders + '</td><td class="num">' + money(c.spent) + '</td><td>' + when(c.last_at) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="muted">No customers yet.</p>');
-      $('#sf').onsubmit = function (e) { e.preventDefault(); location.hash = '#/customers?q=' + encodeURIComponent(e.target.q.value); };
-      $$('tr[data-p]').forEach(function (tr) { tr.onclick = function () { location.hash = '#/customers/' + tr.getAttribute('data-p'); }; });
+  /* ================= INVENTORY ================= */
+  var KIND = { opening: 'Opening balance', receive: 'Received', sale: 'Sold', release: 'Returned from order', damage: 'Damaged', wastage: 'Wastage', adjust: 'Adjustment', return: 'Customer return', transfer: 'Moved' };
+  function movesTable(rows, showProduct) {
+    return rows.length ? '<div class="tbl"><table><thead><tr><th>When</th>' + (showProduct ? '<th>Product</th>' : '') + '<th>Movement</th><th>Thaan</th><th class="num">Quantity</th><th>By</th><th>Note</th></tr></thead><tbody>' + rows.map(function (m) {
+      return '<tr' + (m.order_id ? ' class="click" data-go="#/orders/' + m.order_id + '"' : '') + '><td class="nowrap">' + when(m.at) + '</td>' + (showProduct ? '<td>' + esc(m.title || '—') + '<span class="sub">' + esc(m.code || '') + '</span></td>' : '') + '<td>' + (KIND[m.kind] || esc(m.kind)) + (m.ref ? '<span class="sub">' + esc(m.ref) + '</span>' : '') + '</td><td>' + esc(m.thaan_code || '—') + '</td><td class="num">' + (m.kind === 'transfer' ? '—' : (m.qty > 0 ? '+' : '') + (m.unit === 'metre' ? metres(m.qty) : n0(m.qty) + ' pcs')) + '</td><td>' + esc(m.user) + '</td><td class="muted small">' + esc(m.note) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : empty('No movements yet', '', 'list');
+  }
+  pages.inventory = function (arg, qs) {
+    if (arg === 'moves') return movesPage(qs);
+    if (/^\d+$/.test(arg)) return inventoryItem(arg);
+    var flt = qs.get('filter') || '', q = (qs.get('q') || '').toLowerCase();
+    return api('/inventory').then(function (rows) {
+      var costs = can('products.cost');
+      var isOut = function (r) { return r.stock <= 0 && (!r.price_per_m || r.stock_m < 1); };
+      var active = rows.filter(function (r) { return r.status === 'active'; });
+      var sum = function (k) { return active.reduce(function (s, r) { return s + (r[k] || 0); }, 0); };
+      var show = rows.filter(function (r) { return (flt === 'out' ? r.status === 'active' && isOut(r) : flt === 'low' ? r.status === 'active' && !isOut(r) : flt === 'b' ? r.b_metres > 0 || r.grade === 'B' : flt === 'all' ? true : r.status === 'active') && (!q || (r.title + ' ' + r.code + ' ' + (r.article || '')).toLowerCase().indexOf(q) >= 0); });
+      if (flt === 'low') show.sort(function (a, b) { return (a.stock + a.stock_m) - (b.stock + b.stock_m); });
+      var costVal = active.some(function (r) { return r.cost_value != null; }) ? sum('cost_value') : null;
+      view.innerHTML = head('Inventory', 'Stock in pieces and metres, by shade. Thaans are counted in metres.', '<div class="actions"><a class="btn ghost small" href="#/inventory/moves">Movement log</a></div>') +
+        '<div class="kpis">' + kpi('Metres available', metres(sum('stock_m')), { hero: 1, sub: n0(sum('stock')) + ' cut pieces' }) + kpi('Retail value', money(sum('retail_value'))) + (costs ? kpi('Cost value', costVal == null ? '—' : money(costVal), { sub: costVal == null ? 'No cost prices yet' : 'Where a cost is recorded' }) : '') +
+        kpi('Reserved, unpaid', active.reduce(function (s, r) { return s + r.figures.piece.reserved; }, 0) + ' pcs · ' + metres(active.reduce(function (s, r) { return s + r.figures.metre.reserved; }, 0))) +
+        kpi('Damaged & wastage', active.reduce(function (s, r) { return s + r.figures.piece.damaged; }, 0) + ' pcs · ' + metres(active.reduce(function (s, r) { return s + r.figures.metre.damaged; }, 0))) +
+        kpi('Out of stock', n0(active.filter(isOut).length), { href: '#/inventory?filter=out', alert: active.some(isOut) }) + kpi('B-quality', metres(sum('b_metres')), { href: '#/inventory?filter=b' }) + '</div>' +
+        '<nav class="tabs" style="margin-top:20px">' + [['', 'Active'], ['low', 'Lowest first'], ['out', 'Out of stock'], ['b', 'B grade'], ['all', 'All, incl. draft & archived']].map(function (t) { return '<a href="#/inventory?filter=' + t[0] + '"' + (t[0] === flt ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('') + '</nav>' +
+        '<form class="tools" id="if"><input class="search" name="q" value="' + esc(q) + '" placeholder="Search product, SKU or article" aria-label="Search"><button class="ghost">Search</button></form>' +
+        '<div class="card flush">' + (show.length ? '<div class="tbl"><table><thead><tr><th>Product</th><th>Grade</th><th class="num">Pieces</th><th class="num">Metres</th><th class="num">On thaans</th><th class="num">Reserved</th><th class="num">Sold</th><th class="num">Damaged</th><th class="num">Value</th></tr></thead><tbody>' + show.map(function (r) {
+          var f = r.figures, both = function (k) { return [f.piece[k] ? n0(f.piece[k]) + ' pcs' : '', f.metre[k] ? metres(f.metre[k]) : ''].filter(Boolean).join('<br>') || '—'; };
+          return '<tr class="click" data-go="#/inventory/' + r.id + '"><td><i class="swatch" style="background:' + esc(r.colour_hex) + '"></i><b>' + esc(r.title) + '</b><span class="sub">' + esc(r.code) + (r.status !== 'active' ? ' · ' + PSTAT[r.status] : '') + '</span></td><td>' + esc(r.grade || '—') + '</td><td class="num">' + (r.stock <= 0 ? '<span class="tag dark">0</span>' : n0(r.stock)) + '</td><td class="num">' + metres(r.stock_m) + '</td><td class="num">' + (r.thaans ? r.thaans + ' · ' + metres(r.stock_m - r.untracked_m) : '—') + '</td><td class="num">' + both('reserved') + '</td><td class="num">' + both('sold') + '</td><td class="num">' + both('damaged') + '</td><td class="num">' + money(r.retail_value) + (costs && r.cost_value != null ? '<span class="sub">cost ' + money(r.cost_value) + '</span>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : empty('Nothing here', '', 'layers')) + '</div>';
+      $('#if').onsubmit = function (e) { e.preventDefault(); location.hash = '#/inventory?filter=' + flt + '&q=' + encodeURIComponent(e.target.q.value); };
     });
   };
-  // one customer, with their orders
-  var drawCustomer = pages.customers;
+  function inventoryItem(id) {
+    return Promise.all([api('/inventory/' + id), api('/inventory/moves?product=' + id)]).then(function (res) {
+      var d = res[0], moves = res[1], p = d.product, f = d.figures, costs = can('products.cost');
+      var live = d.thaans.filter(function (t) { return t.metres_left > 0; }), onTh = live.reduce(function (s, t) { return s + t.metres_left; }, 0);
+      var html = head('<i class="swatch" style="background:' + esc(p.colour_hex) + ';width:18px;height:18px"></i>' + esc(p.title), esc(p.code) + (p.article ? ' · ' + esc(p.article) : '') + ' · ' + esc(p.quality), '<div class="actions">' + (can('products') ? '<a class="btn ghost small" href="#/products/' + p.id + '">Edit product</a>' : '') + '<a class="btn ghost small" href="#/inventory">All stock</a></div>');
+      html += '<div class="kpis">' + kpi('Pieces available', n0(p.stock), { hero: 1 }) + kpi('Metres available', metres(p.stock_m), { sub: live.length ? live.length + ' thaans · ' + metres(Math.max(0, p.stock_m - onTh)) + ' untracked' : 'No thaans recorded' }) +
+        kpi('Reserved, unpaid', n0(f.piece.reserved) + ' pcs · ' + metres(f.metre.reserved)) + kpi('Sold', n0(f.piece.sold) + ' pcs · ' + metres(f.metre.sold)) + kpi('Damaged & wastage', n0(f.piece.damaged) + ' pcs · ' + metres(f.metre.damaged)) + '</div>';
+      html += '<div class="grid2" style="margin-top:16px"><form class="card" id="mvf"><h3>Record a stock change</h3><div class="row2">' + select('What happened', 'kind', [['receive', 'Received stock'], ['return', 'Customer return'], ['damage', 'Damaged'], ['wastage', 'Wastage (metres)'], ['adjust', 'Adjustment after a count']], 'receive') + select('Counted in', 'unit', [['piece', 'Pieces'], ['metre', 'Metres']], p.price_per_m ? 'metre' : 'piece') + field('Quantity', 'qty', '', 'type="number" step="0.01" required placeholder="For adjustments use + or −"') + select('Thaan', 'thaan_id', [['', 'None / untracked']].concat(d.thaans.map(function (t) { return [t.id, t.code + ' · ' + metres(t.metres_left) + ' left']; })), '') + '</div>' + field('Note', 'note', '', 'maxlength="300" placeholder="Required for adjustments"') + '<p class="err" role="alert"></p><button>Record</button><p class="muted small" style="margin-top:10px">Stock can never go below zero. Large or unusual changes notify the owner.</p></form>' +
+        '<form class="card" id="thf"><h3>Receive a thaan</h3><div class="row2">' + field('Thaan number', 'code', '', 'required maxlength="40" placeholder="e.g. T-1043"') + field('Metres', 'metres', '', 'type="number" step="0.01" min="0.5" required') + select('Grade', 'grade', [['A', 'A grade'], ['B', 'B grade']], p.grade === 'B' ? 'B' : 'A') + field('Location', 'location', '', 'maxlength="60" placeholder="e.g. Shop, Godown"') + (costs ? field('Cost per metre, PKR', 'cost_per_m', p.cost_per_m, 'type="number" min="0"') : '') + '</div>' + field('Note', 'note', '', 'maxlength="300"') + '<p class="err" role="alert"></p><button>Add thaan</button><p class="muted small" style="margin-top:10px">Adds the metres to this shade and logs the receipt. Metre sales take from the oldest thaan first.</p></form></div>';
+      html += '<div class="card flush"><div class="card-h"><h3>Thaans</h3></div>' + (d.thaans.length ? '<div class="tbl"><table><thead><tr><th>Thaan</th><th>Grade</th><th class="num">Received</th><th class="num">Remaining</th><th>Used</th><th>Location</th>' + (costs ? '<th class="num">Cost/m</th>' : '') + '<th>Received on</th><th></th></tr></thead><tbody>' + d.thaans.map(function (t) {
+        var used = t.metres_in ? Math.round((1 - t.metres_left / t.metres_in) * 100) : 0;
+        return '<tr><td><b>' + esc(t.code) + '</b>' + (t.note ? '<span class="sub">' + esc(t.note) + '</span>' : '') + '</td><td>' + t.grade + '</td><td class="num">' + metres(t.metres_in) + '</td><td class="num">' + (t.metres_left > 0 ? metres(t.metres_left) : '<span class="tag plain">Finished</span>') + '</td><td style="min-width:90px"><span class="meter"><i style="width:' + used + '%"></i></span></td><td>' + esc(t.location || '—') + '</td>' + (costs ? '<td class="num">' + (t.cost_per_m == null ? '—' : money(t.cost_per_m)) + '</td>' : '') + '<td class="nowrap">' + date(t.received_at) + '</td><td><button type="button" class="ghost small" data-tr="' + t.id + '" data-code="' + esc(t.code) + '">Move</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : empty('No thaans recorded', 'Metres sold without a thaan are counted as untracked stock.', 'layers')) + '</div>';
+      html += '<div class="card flush"><div class="card-h"><h3>Movement log</h3>' + dl(BASE + '/inventory/moves?product=' + p.id + '&format=csv') + '</div>' + movesTable(moves, false) + '</div>';
+      view.innerHTML = html;
+      var done = function (m) { return function () { toast(m); inventoryItem(id); }; };
+      bind($('#mvf'), function (v) { return api('/inventory/' + id + '/move', { method: 'POST', body: v }); }, done('Stock updated.'));
+      bind($('#thf'), function (v) { v.product_id = id; return api('/thaans', { method: 'POST', body: v }); }, done('Thaan added.'));
+      $$('[data-tr]').forEach(function (b) { b.onclick = function () { act('Move thaan ' + esc(b.getAttribute('data-code')), field('New location', 'location', '', 'required maxlength="60"'), 'Move', function (v) { return api('/thaans/' + b.getAttribute('data-tr') + '/transfer', { method: 'POST', body: v }).then(done('Thaan moved.')); }); }; });
+    });
+  }
+  function movesPage(qs) {
+    var kind = qs.get('kind') || '';
+    return api('/inventory/moves?kind=' + kind).then(function (rows) {
+      view.innerHTML = head('Movement log', 'Every change to stock, newest first. Entries cannot be edited or removed.', dl(BASE + '/inventory/moves?kind=' + kind + '&format=csv', 'Export CSV')) +
+        '<nav class="tabs">' + [['', 'All']].concat(Object.keys(KIND).map(function (k) { return [k, KIND[k]]; })).map(function (t) { return '<a href="#/inventory/moves?kind=' + t[0] + '"' + (t[0] === kind ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('') + '</nav>' +
+        '<div class="card flush">' + movesTable(rows, true) + '</div>' + (rows.length >= 1000 ? '<p class="muted small">Showing the latest 1,000. The CSV has the same rows.</p>' : '');
+    });
+  }
+
+  /* ================= CUSTOMERS ================= */
+  var SEG = { new: 'New', returning: 'Returning', vip: 'Top 10%', lapsed: 'Lapsed' };
   pages.customers = function (arg, qs) {
-    if (!arg) return drawCustomer(arg, qs);
-    return api('/customers/' + encodeURIComponent(arg)).then(function (c) {
-      c.orders_list = c.orders.map(function (o) { return '<li><a href="#/orders/' + o.id + '">' + esc(o.ref) + '</a><span>' + tagFor(o) + ' ' + money(o.total) + '</span></li>'; }).join('') || '<li>None</li>';
-      c.orders = c.orders.length;
-      view.innerHTML = '<p><a href="#/customers">← Customers</a></p><h1>' + esc(c.name) + '</h1><div class="cols"><form class="card" id="cf">' + field('Name', 'name', c.name, 'maxlength="80"') + field('City', 'city', c.city, 'maxlength="60"') + area('Address', 'address', c.address, 'maxlength="400"') + area('Private notes', 'notes', c.notes, 'maxlength="2000"') + '<button>Save</button></form>' +
-        '<div class="card"><dl class="kv"><dt>Phone</dt><dd><a href="https://wa.me/' + esc(c.phone) + '" target="_blank" rel="noopener">+' + esc(c.phone) + '</a></dd><dt>Orders</dt><dd>' + c.orders + '</dd><dt>Paid in total</dt><dd>' + money(c.spent) + '</dd><dt>First order</dt><dd>' + when(c.first_at) + '</dd></dl><h3>Orders</h3><ul class="list">' + c.orders_list + '</ul></div></div>';
-      $('#cf').onsubmit = function (e) { e.preventDefault(); api('/customers/' + c.phone, { method: 'PUT', body: formData(e.target) }).then(function () { toast('Saved.'); }).catch(fail); };
+    if (arg) return customerPage(arg);
+    var q = qs.get('q') || '', seg = qs.get('segment') || '';
+    var p = 'q=' + encodeURIComponent(q) + '&segment=' + seg;
+    return api('/customers?' + p).then(function (list) {
+      view.innerHTML = head('Customers', 'Built from orders, matched by phone number.', dl(BASE + '/customers?' + p + '&format=csv', 'Export CSV')) +
+        '<nav class="tabs">' + [['', 'All']].concat(Object.keys(SEG).map(function (k) { return [k, SEG[k]]; })).map(function (t) { return '<a href="#/customers?segment=' + t[0] + '"' + (t[0] === seg ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('') + '</nav>' +
+        '<form class="tools" id="sf"><input class="search" name="q" value="' + esc(q) + '" placeholder="Search name, phone, city or email" aria-label="Search"><button class="ghost">Search</button></form>' +
+        '<p class="muted small">Top 10% = highest paid amounts. Lapsed = no order for 90 days. Returning = more than one order.</p>' +
+        '<div class="card flush">' + (list.length ? '<div class="tbl"><table><thead><tr><th>Customer</th><th>City</th><th>Segment</th><th class="num">Orders</th><th class="num">Paid</th><th class="num">Average order</th><th>Last order</th><th>Customer since</th></tr></thead><tbody>' + list.map(function (c) {
+          return '<tr class="click" data-go="#/customers/' + esc(c.phone) + '"><td><b>' + esc(c.name) + '</b><span class="sub">+' + esc(c.phone) + (c.email ? ' · ' + esc(c.email) : '') + '</span></td><td>' + esc(c.city || '—') + '</td><td><span class="tag' + (c.segment === 'vip' ? ' blue' : c.segment === 'lapsed' ? ' plain' : '') + '">' + SEG[c.segment] + '</span></td><td class="num">' + c.orders + '</td><td class="num">' + money(c.spent) + '</td><td class="num">' + money(c.aov) + '</td><td class="nowrap">' + date(c.last_order) + '</td><td class="nowrap">' + date(c.first_order) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : empty('No customers found', '', 'users')) + '</div>';
+      $('#sf').onsubmit = function (e) { e.preventDefault(); location.hash = '#/customers?segment=' + seg + '&q=' + encodeURIComponent(e.target.q.value); };
+    });
+  };
+  function customerPage(phone) {
+    return api('/customers/' + encodeURIComponent(phone)).then(function (c) {
+      view.innerHTML = head(esc(c.name) + ' <span class="tag' + (c.segment === 'vip' ? ' blue' : '') + '">' + SEG[c.segment] + '</span>', '+' + esc(c.phone) + (c.city ? ' · ' + esc(c.city) : ''), '<div class="actions"><a class="btn ghost small" href="' + wa(c.phone) + '" target="_blank" rel="noopener">WhatsApp</a>' + (c.email ? '<a class="btn ghost small" href="mailto:' + esc(c.email) + '">Email</a>' : '') + '</div>') +
+        '<div class="kpis">' + kpi('Orders', n0(c.orders), { hero: 1 }) + kpi('Paid', money(c.spent)) + kpi('Ordered value', money(c.ordered)) + kpi('Average order', money(c.aov)) + kpi('Last purchase', date(c.last_order), { sub: c.days_since + ' days ago' }) + kpi('Customer since', date(c.first_order)) + '</div>' +
+        '<div class="split" style="margin-top:16px"><div class="card flush"><h3>Order history</h3>' + (c.history.length ? '<div class="tbl"><table><tbody>' + c.history.map(function (o) { return '<tr class="click" data-go="#/orders/' + o.id + '"><td><b>' + esc(o.ref) + '</b><span class="sub">' + when(o.created_at) + '</span></td><td>' + stTag(o.status) + ' ' + payTag(o) + '</td><td class="num">' + money(o.total) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('No orders')) + '</div>' +
+        '<form class="card" id="cuf"><h3>Details and notes</h3>' + field('Name', 'name', c.name, 'required maxlength="80"') + field('Email', 'email', c.email, 'type="email" maxlength="120"') + field('City', 'city', c.city, 'maxlength="60"') + area('Address', 'address', c.address, 'maxlength="400"') + area('Private notes', 'notes', c.notes, 'maxlength="2000" placeholder="Preferences, sizes, follow-ups"') + '<p class="err" role="alert"></p><button>Save</button></form></div>';
+      bind($('#cuf'), function (v) { return api('/customers/' + encodeURIComponent(phone), { method: 'PUT', body: v }); }, function () { toast('Saved.'); });
+    });
+  }
+
+  /* ================= FINANCE ================= */
+  pages.finance = function (arg, qs) {
+    var R = getRange(qs);
+    return api('/finance?' + R.qs).then(function (d) {
+      var s = d.summary;
+      var html = head('Finance', 'Payments are recorded by hand after you see them arrive. Nothing is marked paid automatically.', rangeBar('finance', R));
+      html += '<div class="kpis">' + kpi('Collected', money(s.collected), { hero: 1, tip: 'Payments recorded in the period.' }) + kpi('Net sales', money(s.net), { tip: 'Gross sales minus discounts minus refunds.' }) + kpi('Receivable', money(s.receivable), { sub: s.receivable_orders + ' orders · ' + s.unpaid + ' unpaid, ' + s.partial + ' part paid', alert: s.receivable > 0, tip: 'Balance due on every open order, whenever placed.' }) + kpi('Refunds', money(s.refunds)) + kpi('Expenses', money(s.expenses)) + kpi('Cash after refunds & expenses', money(s.net_after_expenses), { tip: 'Collected minus refunds minus expenses in the period.' }) + '</div>';
+      html += '<div class="grid2" style="margin-top:16px"><div class="card"><h3>Sales breakdown</h3><dl class="kv"><dt>Gross sales (items)</dt><dd>' + money(s.gross) + '</dd><dt>Discounts</dt><dd>−' + money(s.discounts) + '</dd><dt>Refunds</dt><dd>−' + money(s.refunds) + '</dd><dt class="total">Net sales</dt><dd class="total">' + money(s.net) + '</dd><dt>Delivery charges</dt><dd>' + money(s.shipping) + '</dd><dt class="total">Total order value</dt><dd class="total">' + money(s.revenue) + '</dd><dt>Collected in period</dt><dd>' + money(s.collected) + '</dd><dt>Still receivable (all open orders)</dt><dd>' + money(s.receivable) + '</dd></dl></div>' +
+        '<div class="card"><h3>By payment method</h3>' + (d.methods.length ? hbars(d.methods, function (m) { return m.method; }, function (m) { return m.amount; }, function (m) { return money(m.amount) + ' · ' + m.n; }) : empty('No payments in this period', '', 'card')) + '</div></div>';
+      html += '<div class="card flush"><div class="card-h"><h3>Receivables</h3><span class="muted small">Oldest first</span></div>' + (d.receivables.length ? '<div class="tbl"><table><thead><tr><th>Order</th><th>Status</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Due</th><th>Placed</th></tr></thead><tbody>' + d.receivables.map(function (o) { return '<tr class="click" data-go="#/orders/' + o.id + '"><td><b>' + esc(o.ref) + '</b><span class="sub">' + esc(o.name) + ' · ' + esc(o.phone) + '</span></td><td>' + stTag(o.status) + '</td><td class="num">' + money(o.total) + '</td><td class="num">' + money(o.paid_amount - o.refunded) + '</td><td class="num"><b>' + money(o.due) + '</b></td><td class="nowrap">' + when(o.created_at) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing is owed', '', 'wallet')) + '</div>';
+      html += '<div class="card flush"><div class="card-h"><h3>Transactions in period</h3>' + dl(BASE + '/payments.csv?' + R.qs) + '</div>' + (d.payments.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Order</th><th>Type</th><th>Method</th><th>Reference</th><th>Recorded by</th><th class="num">Amount</th></tr></thead><tbody>' + d.payments.map(function (p) { return '<tr class="click" data-go="#/orders/' + p.order_id + '"><td class="nowrap">' + when(p.at) + '</td><td>' + esc(p.ref) + '<span class="sub">' + esc(p.name) + '</span></td><td>' + (p.kind === 'payment' ? '<span class="tag blue">Payment</span>' : p.kind === 'refund' ? '<span class="tag">Refund</span>' : '<span class="tag dark">Failed</span>') + '</td><td>' + esc(p.method || '—') + '</td><td>' + esc(p.reference || '—') + '</td><td>' + esc(p.user) + '</td><td class="num">' + (p.kind === 'refund' ? '−' : '') + money(p.amount) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('No transactions in this period', '', 'card')) + '</div>';
+      html += '<div class="grid2"><div class="card"><h3>Reconciliation</h3>' + (d.reconcile.length ? '<ul class="list">' + d.reconcile.map(function (r) { return '<li><span class="grow"><a href="#/orders/' + r.id + '">' + esc(r.ref) + '</a> · ' + esc(r.name) + '<span class="sub">' + esc(r.issue) + '</span></span><span class="num small">' + money(r.paid_amount) + ' / ' + money(r.ledger_paid) + '</span></li>'; }).join('') + '</ul><p class="muted small" style="margin-top:8px">Order paid amount / payment records. Add the missing reference or payment so they match.</p>' : '<p class="muted">Every order’s paid amount matches its payment records, and every payment has a reference.</p>') + '</div>' +
+        '<div class="card"><h3>Failed payments</h3>' + (d.failed.length ? '<ul class="list">' + d.failed.map(function (p) { return '<li><span class="grow"><a href="#/orders/' + p.order_id + '">' + esc(p.ref) + '</a> · ' + esc(p.method || '') + '<span class="sub">' + when(p.at) + (p.note ? ' · ' + esc(p.note) : '') + '</span></span><span class="num">' + money(p.amount) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">None recorded.</p>') + '</div></div>';
+      html += '<div class="split"><div class="card flush"><div class="card-h"><h3>Expenses in period</h3></div>' + (d.expenses.length ? '<div class="tbl"><table><thead><tr><th>Date</th><th>Category</th><th>Note</th><th>By</th><th class="num">Amount</th><th></th></tr></thead><tbody>' + d.expenses.map(function (e) { return '<tr><td class="nowrap">' + date(e.day) + '</td><td>' + esc(e.category) + '</td><td class="muted small">' + esc(e.note) + '</td><td>' + esc(e.user) + '</td><td class="num">' + money(e.amount) + '</td><td><button type="button" class="ghost small" data-xdel="' + e.id + '">Delete</button></td></tr>'; }).join('') + '</tbody></table></div>' : empty('No expenses recorded', '', 'wallet')) + '</div>' +
+        '<form class="card" id="exf"><h3>Add expense</h3>' + field('Date', 'day', pkToday(), 'type="date" required') + field('Category', 'category', '', 'required maxlength="40" list="excats" placeholder="e.g. Courier, Packaging, Ads"') + '<datalist id="excats">' + ['Courier', 'Packaging', 'Advertising', 'Photography', 'Rent', 'Salaries', 'Utilities', 'Other'].concat(d.expense_categories.map(function (c) { return c.category; })).filter(function (v, i, a) { return a.indexOf(v) === i; }).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' + field('Amount, PKR', 'amount', '', 'type="number" min="1" required') + field('Note', 'note', '', 'maxlength="300"') + '<p class="err" role="alert"></p><button>Add expense</button></form></div>';
+      view.innerHTML = html;
+      bindRange('finance');
+      bind($('#exf'), function (v) { return api('/expenses', { method: 'POST', body: v }); }, function () { toast('Expense added.'); route(); });
+      $$('[data-xdel]').forEach(function (b) { b.onclick = function () { if (confirm('Delete this expense? The deletion is logged.')) api('/expenses/' + b.getAttribute('data-xdel'), { method: 'DELETE' }).then(route).catch(fail); }; });
     });
   };
 
-  /* discount codes */
+  /* ================= ANALYTICS ================= */
+  pages.analytics = function (arg, qs) {
+    var R = getRange(qs);
+    return api('/analytics?' + R.qs).then(function (d) {
+      var csvL = function (k) { return dl(BASE + '/analytics.csv?report=' + k + '&' + R.qs); };
+      var hasM = d.articles.some(function (r) { return r.margin != null; });
+      var salesTable = function (rows, first, shade) {
+        return rows.length ? '<div class="tbl"><table><thead><tr><th>' + first + '</th><th class="num">Orders</th><th class="num">Pieces</th><th class="num">Metres</th><th class="num">Revenue</th>' + (hasM ? '<th class="num">Margin</th>' : '') + '</tr></thead><tbody>' + rows.map(function (r) { return '<tr><td>' + esc(r.name) + (shade ? '<span class="sub">' + esc(r.code || '') + (r.colour ? ' · ' + esc(r.colour) : '') + (r.grade ? ' · ' + r.grade : '') + '</span>' : r.category ? '<span class="sub">' + esc(r.category) + '</span>' : '') + '</td><td class="num">' + r.orders + '</td><td class="num">' + n0(r.pieces) + '</td><td class="num">' + metres(r.metres) + '</td><td class="num">' + money(r.revenue) + '</td>' + (hasM ? '<td class="num">' + (r.margin == null ? '—' : money(r.margin) + '<span class="sub">' + r.margin_pct + '%</span>') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' : empty('No sales in this period', '', 'chart');
+      };
+      var tot = d.days.reduce(function (s, x) { return { orders: s.orders + x.orders, revenue: s.revenue + x.revenue }; }, { orders: 0, revenue: 0 });
+      var byDay = []; for (var dd = R.from; dd <= R.to; dd = addDays(dd, 1)) { var f = d.days.filter(function (x) { return x.day === dd; })[0] || {}; byDay.push({ day: dd, revenue: f.revenue || 0, orders: f.orders || 0 }); }
+      var html = head('Analytics', 'Sales, stock and shop traffic for the chosen dates. Every table downloads as CSV.', rangeBar('analytics', R));
+      html += '<div class="card"><div class="card-h"><h3>Revenue by day</h3>' + csvL('days') + '</div><div class="chart-sum"><div><b>' + money(tot.revenue) + '</b><span>Revenue</span></div><div><b>' + n0(tot.orders) + '</b><span>Orders</span></div><div><b>' + (tot.orders ? money(tot.revenue / tot.orders) : '—') + '</b><span>Average order</span></div></div>' + (tot.orders ? barChart(byDay, 'revenue', null, fmtMoney) : empty('No sales in this period', '', 'chart')) + '</div>';
+      html += section('Sales');
+      html += '<div class="card flush"><div class="card-h"><h3>By article</h3>' + csvL('articles') + '</div>' + salesTable(d.articles, 'Article') + '</div>';
+      html += '<div class="grid2"><div class="card flush"><div class="card-h"><h3>By category</h3>' + csvL('categories') + '</div>' + salesTable(d.categories, 'Category') + '</div><div class="card flush"><div class="card-h"><h3>By shade</h3>' + csvL('shades') + '</div>' + salesTable(d.shades.slice(0, 15), 'Shade', true) + '</div></div>';
+      html += '<div class="grid3"><div class="card"><div class="card-h"><h3>Day of week</h3>' + csvL('weekdays') + '</div>' + hbars(d.weekdays, function (w) { return w.name; }, function (w) { return w.revenue; }, function (w) { return w.orders + ' · ' + short(w.revenue); }) + '</div>' +
+        '<div class="card"><div class="card-h"><h3>Top cities</h3>' + csvL('cities') + '</div>' + (d.cities.length ? hbars(d.cities, function (c) { return c.city; }, function (c) { return c.revenue; }, function (c) { return c.orders + ' · ' + short(c.revenue); }) : empty('No orders')) + '</div>' +
+        '<div class="card"><div class="card-h"><h3>Cancellations & refunds</h3>' + csvL('cancellations') + '</div><dl class="kv"><dt>Orders placed</dt><dd>' + d.cancellations.orders + '</dd><dt>Cancelled</dt><dd>' + d.cancellations.cancelled + (d.cancellations.rate != null ? ' (' + d.cancellations.rate + '%)' : '') + '</dd><dt>Value cancelled</dt><dd>' + money(d.cancellations.cancelled_value) + '</dd><dt>Orders with refunds</dt><dd>' + d.cancellations.refunded + '</dd><dt>Refunded</dt><dd>' + money(d.cancellations.refunded_value) + '</dd></dl>' + (d.cancellations.reasons.length ? '<ul class="list" style="margin-top:10px">' + d.cancellations.reasons.map(function (r) { return '<li><span>' + esc(r.reason) + '</span><span>' + r.n + '</span></li>'; }).join('') + '</ul>' : '') + '</div></div>';
+      html += section('Stock');
+      html += '<div class="grid2"><div class="card flush"><div class="card-h"><h3>Running out soonest</h3></div><p class="muted small" style="padding:0 20px">Days of stock left at the pace sold in this period. A forecast, not a promise.</p>' + (d.running_low.length ? '<div class="tbl"><table><tbody>' + d.running_low.map(function (s) { return '<tr class="click" data-go="#/inventory/' + s.id + '"><td>' + esc(s.title) + '<span class="sub">' + esc(s.code) + '</span></td><td class="num">' + n0(s.stock) + ' pcs<span class="sub">' + metres(s.stock_m) + '</span></td><td class="num"><b>' + (s.days_cover === 0 ? 'Out' : s.days_cover + ' days') + '</b></td></tr>'; }).join('') + '</tbody></table></div>' : empty('Not enough sales to forecast', '', 'chart')) + '</div>' +
+        '<div class="card flush"><div class="card-h"><h3>Slow movers</h3>' + csvL('slow') + '</div><p class="muted small" style="padding:0 20px">In stock, but not sold in this period.</p>' + (d.slow.length ? '<div class="tbl"><table><tbody>' + d.slow.slice(0, 15).map(function (s) { return '<tr class="click" data-go="#/inventory/' + s.id + '"><td>' + esc(s.title) + '<span class="sub">' + esc(s.code) + '</span></td><td class="num">' + n0(s.stock) + ' pcs<span class="sub">' + metres(s.stock_m) + '</span></td><td class="num">' + (s.last_sale ? 'Last sold ' + s.days_since_sale + ' d ago' : 'Never sold') + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Everything in stock sold', '', 'box')) + '</div></div>';
+      html += '<div class="card flush"><div class="card-h"><h3>Stock turnover</h3>' + csvL('stock') + '</div>' + '<div class="tbl"><table><thead><tr><th>Product</th><th class="num">In stock</th><th class="num">Sold in period</th><th class="num">Turnover ' + tip('Units sold in the period divided by average stock held. Higher means stock sells faster.') + '</th><th class="num">Days of cover</th></tr></thead><tbody>' + d.stock.slice().sort(function (a, b) { return (b.turnover || 0) - (a.turnover || 0); }).map(function (s) { return '<tr><td>' + esc(s.title) + '<span class="sub">' + esc(s.code) + '</span></td><td class="num">' + n0(s.stock) + ' pcs · ' + metres(s.stock_m) + '</td><td class="num">' + n0(s.sold_pieces) + ' pcs · ' + metres(s.sold_metres) + '</td><td class="num">' + (s.turnover == null ? '—' : s.turnover) + '</td><td class="num">' + (s.days_cover == null ? '—' : s.days_cover) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      var t = d.traffic, views = t.days.reduce(function (s, x) { return s + x.views; }, 0);
+      html += section('Shop traffic');
+      html += '<div class="card"><div class="card-h"><h3>Page views</h3><span class="muted small">' + n0(views) + ' views · counted without cookies</span></div>' + (views ? barChart(t.days, 'views', null, fmtCount) : empty('No visits recorded in this period', '', 'chart')) + '</div>';
+      var tl = function (title, rows) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? hbars(rows, function (r) { return r.name; }, function (r) { return r.views; }, function (r) { return n0(r.views); }) : '<p class="muted">No data.</p>') + '</div>'; };
+      html += '<div class="grid2">' + tl('Where visitors came from', t.sources) + tl('Most viewed pages', t.pages) + '</div><div class="grid2">' + tl('Countries', t.countries) + tl('Devices', t.devices) + '</div>';
+      view.innerHTML = html;
+      bindRange('analytics');
+    });
+  };
+
+  /* ================= NOTIFICATIONS ================= */
+  var NIC = { order: 'bag', payment: 'card', payment_failed: 'alert', refund: 'card', cancelled: 'x', low_stock: 'box', out_of_stock: 'alert', stock_unusual: 'alert', enquiry: 'chat' };
+  pages.notifications = function () {
+    return api('/notifications').then(function (list) {
+      view.innerHTML = head('Notifications', 'New orders, payments, stock alerts and unusual changes.', list.some(function (n) { return !n.read; }) ? '<button type="button" class="ghost small" id="readall">Mark all as read</button>' : '') +
+        '<div class="card flush">' + (list.length ? list.map(function (n) { return '<a class="notif' + (n.read ? '' : ' unread') + '" href="' + esc(n.link || '#/notifications') + '" data-n="' + n.id + '"><span class="ic">' + icon(NIC[n.kind] || 'bell') + '</span><span><b>' + esc(n.title) + '</b><p>' + esc(n.body) + '</p></span><span class="when">' + ago(n.at) + '</span></a>'; }).join('') : empty('You are all caught up', 'Notifications appear here as things happen.', 'bell')) + '</div>' +
+        (window.Notification && Notification.permission === 'default' ? '<p><button type="button" class="ghost small" id="desk">Also show alerts on this computer</button></p>' : '');
+      $$('[data-n]').forEach(function (a) { a.onclick = function () { api('/notifications/read', { method: 'POST', body: { id: Number(a.getAttribute('data-n')) } }).then(pulse).catch(function () {}); }; });
+      var r = $('#readall'); if (r) r.onclick = function () { api('/notifications/read', { method: 'POST', body: { all: true } }).then(function () { pulse(); route(); }).catch(fail); };
+      var dk = $('#desk'); if (dk) dk.onclick = function () { Notification.requestPermission().then(function () { dk.remove(); }); };
+    });
+  };
+
+  /* ================= STAFF ================= */
+  pages.users = function () {
+    return api('/users').then(function (d) {
+      var roles = Object.keys(d.roles).map(function (k) { return [k, d.roles[k]]; });
+      view.innerHTML = head('Staff & roles', 'Each person signs in with their own username. The owner account uses the password set in Cloudflare.') +
+        '<div class="split"><div class="card flush">' + '<div class="tbl"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody><tr><td><b>Owner</b><span class="sub">Leave username empty to sign in</span></td><td>Super Administrator</td><td><span class="tag blue">Active</span></td><td>—</td><td></td></tr>' + d.users.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.username) + '</span></td><td>' + esc(d.roles[u.role]) + '</td><td>' + (u.active ? '<span class="tag blue">Active</span>' : '<span class="tag plain">Deactivated</span>') + '</td><td class="nowrap">' + when(u.last_login_at) + '</td><td><button type="button" class="ghost small" data-u="' + u.id + '">Edit</button></td></tr>'; }).join('') + '</tbody></table></div></div>' +
+        '<form class="card" id="uf" autocomplete="off"><h3>Add a person</h3>' + field('Name', 'name', '', 'required maxlength="80"') + field('Username', 'username', '', 'required pattern="[a-zA-Z0-9._-]{3,40}" maxlength="40" autocomplete="off"') + select('Role', 'role', roles, 'orders') + field('Password', 'password', '', 'type="password" required minlength="10" autocomplete="new-password"') + '<p class="muted small">At least 10 characters. Share it with them in person, not in a group chat.</p><p class="err" role="alert"></p><button>Create account</button></form></div>' +
+        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd></dl></div>';
+      bind($('#uf'), function (v) { return api('/users', { method: 'POST', body: v }); }, function () { toast('Account created.'); route(); });
+      $$('[data-u]').forEach(function (b) {
+        var u = d.users.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0];
+        b.onclick = function () { act('Edit ' + esc(u.name), field('Name', 'name', u.name, 'required maxlength="80"') + select('Role', 'role', roles, u.role) + '<label class="check"><input type="checkbox" name="active"' + (u.active ? ' checked' : '') + '> Can sign in</label>' + field('New password', 'password', '', 'type="password" minlength="10" autocomplete="new-password" placeholder="Leave empty to keep"') + '<p class="muted small">Changing the role or password signs them out everywhere.</p>', 'Save', function (v) { if (!v.password) delete v.password; return api('/users/' + u.id, { method: 'PUT', body: v }).then(function () { toast('Saved.'); route(); }); }); };
+      });
+    });
+  };
+
+  /* ================= AUDIT ================= */
+  pages.audit = function (arg, qs) {
+    var q = qs.get('q') || '', ent = qs.get('entity') || '';
+    var p = 'q=' + encodeURIComponent(q) + '&entity=' + ent;
+    return api('/audit?' + p).then(function (rows) {
+      var link = function (r) { return r.entity === 'order' ? '#/orders/' + r.entity_id : r.entity === 'product' && /^\d+$/.test(r.entity_id) ? '#/products/' + r.entity_id : r.entity === 'customer' ? '#/customers/' + r.entity_id : ''; };
+      view.innerHTML = head('Audit log', 'Who changed what and when. Entries cannot be edited or removed.', dl(BASE + '/audit?' + p + '&format=csv', 'Export CSV')) +
+        '<nav class="tabs">' + [['', 'All'], ['order', 'Orders'], ['product', 'Products'], ['thaan', 'Thaans'], ['customer', 'Customers'], ['expense', 'Expenses'], ['discount', 'Discounts'], ['settings', 'Settings'], ['user', 'Sign-ins & staff']].map(function (t) { return '<a href="#/audit?entity=' + t[0] + '"' + (t[0] === ent ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('') + '</nav>' +
+        '<form class="tools" id="af"><input class="search" name="q" value="' + esc(q) + '" placeholder="Search action, detail or person" aria-label="Search"><button class="ghost">Search</button></form>' +
+        '<div class="card flush">' + (rows.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Person</th><th>Action</th><th>Detail</th></tr></thead><tbody>' + rows.map(function (r) { var l = link(r); return '<tr' + (l ? ' class="click" data-go="' + l + '"' : '') + '><td class="nowrap">' + when(r.at) + '</td><td>' + esc(r.user) + '</td><td><b>' + esc(r.action) + '</b></td><td class="small">' + esc(r.detail) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing logged yet', '', 'list')) + '</div>';
+      $('#af').onsubmit = function (e) { e.preventDefault(); location.hash = '#/audit?entity=' + ent + '&q=' + encodeURIComponent(e.target.q.value); };
+    });
+  };
+
+  /* ================= DISCOUNTS ================= */
   pages.discounts = function () {
     return api('/discounts').then(function (list) {
-      view.innerHTML = '<h1>Discount codes</h1><form class="card" id="df"><h3>New code</h3><div class="row2">' + field('Code', 'code', '', 'required minlength="3" maxlength="30" placeholder="EID10"') +
-        '<label>Type<select name="kind"><option value="percent">Percent off</option><option value="fixed">Rupees off</option></select></label>' + field('Amount', 'value', '', 'type="number" min="1" required') + field('Minimum order, PKR', 'min_total', '', 'type="number" min="0"') +
-        field('Starts', 'starts_at', '', 'type="date"') + field('Ends (not included)', 'ends_at', '', 'type="date"') + field('Most uses in total', 'max_uses', '', 'type="number" min="1" placeholder="No limit"') + '</div><p class="err" role="alert"></p><button>Create code</button></form>' +
-        (list.length ? '<div class="wrapt"><table><thead><tr><th>Code</th><th>Discount</th><th>Rules</th><th class="num">Used</th><th></th></tr></thead><tbody>' + list.map(function (d) {
-          return '<tr><td><b>' + esc(d.code) + '</b></td><td>' + (d.kind === 'percent' ? d.value + '%' : money(d.value)) + '</td><td class="muted">' + [d.min_total ? 'Orders over ' + money(d.min_total) : '', d.starts_at ? 'From ' + d.starts_at.slice(0, 10) : '', d.ends_at ? 'Until ' + d.ends_at.slice(0, 10) : '', d.max_uses ? 'Up to ' + d.max_uses + ' uses' : ''].filter(Boolean).join('<br>') + '</td><td class="num">' + d.used + '</td><td><button type="button" class="small ' + (d.active ? 'ghost' : '') + '" data-tog="' + esc(d.code) + '" data-on="' + d.active + '">' + (d.active ? 'Switch off' : 'Switch on') + '</button> ' + (d.used ? '' : '<button type="button" class="small danger" data-del="' + esc(d.code) + '">Delete</button>') + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : '<p class="muted">No codes yet.</p>');
-      $('#df').onsubmit = function (e) { e.preventDefault(); api('/discounts', { method: 'POST', body: formData(e.target) }).then(function () { toast('Code created.'); route(); }).catch(function (err) { $('.err', e.target).textContent = err.message; }); };
+      view.innerHTML = head('Discount codes', 'Customers type a code in their bag. Codes are checked by the server.') + '<div class="split"><div class="card flush">' +
+        (list.length ? '<div class="tbl"><table><thead><tr><th>Code</th><th>Discount</th><th>Rules</th><th class="num">Used</th><th></th></tr></thead><tbody>' + list.map(function (d) {
+          return '<tr><td><b>' + esc(d.code) + '</b><span class="sub">' + (d.active ? 'On' : 'Off') + '</span></td><td>' + (d.kind === 'percent' ? d.value + '%' : money(d.value)) + '</td><td class="muted small">' + ([d.min_total ? 'Orders over ' + money(d.min_total) : '', d.starts_at ? 'From ' + d.starts_at.slice(0, 10) : '', d.ends_at ? 'Until ' + d.ends_at.slice(0, 10) : '', d.max_uses ? 'Up to ' + d.max_uses + ' uses' : ''].filter(Boolean).join('<br>') || 'No limits') + '</td><td class="num">' + d.used + '</td><td class="nowrap"><button type="button" class="small ' + (d.active ? 'ghost' : 'blue') + '" data-tog="' + esc(d.code) + '" data-on="' + d.active + '">' + (d.active ? 'Switch off' : 'Switch on') + '</button> ' + (d.used ? '' : '<button type="button" class="small danger" data-del="' + esc(d.code) + '">Delete</button>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : empty('No codes yet', '', 'percent')) + '</div>' +
+        '<form class="card" id="df"><h3>New code</h3>' + field('Code', 'code', '', 'required minlength="3" maxlength="30" placeholder="EID10"') + '<div class="row2">' + select('Type', 'kind', [['percent', 'Percent off'], ['fixed', 'Rupees off']], 'percent') + field('Amount', 'value', '', 'type="number" min="1" required') + field('Minimum order, PKR', 'min_total', '', 'type="number" min="0"') + field('Most uses in total', 'max_uses', '', 'type="number" min="1" placeholder="No limit"') + field('Starts', 'starts_at', '', 'type="date"') + field('Ends (not included)', 'ends_at', '', 'type="date"') + '</div><p class="err" role="alert"></p><button>Create code</button></form></div>';
+      bind($('#df'), function (v) { return api('/discounts', { method: 'POST', body: v }); }, function () { toast('Code created.'); route(); });
       $$('[data-tog]').forEach(function (b) { b.onclick = function () { api('/discounts/' + b.getAttribute('data-tog'), { method: 'PUT', body: { active: b.getAttribute('data-on') !== '1' } }).then(route).catch(fail); }; });
       $$('[data-del]').forEach(function (b) { b.onclick = function () { if (confirm('Delete ' + b.getAttribute('data-del') + '?')) api('/discounts/' + b.getAttribute('data-del'), { method: 'DELETE' }).then(route).catch(fail); }; });
     });
   };
 
-  /* enquiries */
+  /* ================= ENQUIRIES ================= */
   pages.enquiries = function () {
     return api('/enquiries').then(function (list) {
-      view.innerHTML = '<h1>Enquiries</h1><p class="muted">Messages sent from the contact page of the shop.</p>' + (list.length ? list.map(function (q) {
-        var wa = String(q.phone).replace(/\D/g, '').replace(/^0/, '92');
-        return '<div class="card"><p><b>' + esc(q.name) + '</b> · <a href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener">' + esc(q.phone) + '</a> · <span class="muted">' + when(q.created_at) + '</span> <span class="tag' + (q.status === 'new' ? ' blue' : '') + '">' + { new: 'New', replied: 'Replied', closed: 'Closed' }[q.status] + '</span></p>' + (q.product ? '<p class="muted">About: ' + esc(q.product) + '</p>' : '') + '<p style="white-space:pre-wrap">' + esc(q.message) + '</p><p>' + ['new', 'replied', 'closed'].filter(function (s) { return s !== q.status; }).map(function (s) { return '<button type="button" class="small ghost" data-q="' + q.id + '" data-s="' + s + '">Mark ' + s + '</button> '; }).join('') + '</p></div>';
-      }).join('') : '<p class="muted">No enquiries yet.</p>');
+      view.innerHTML = head('Enquiries', 'Messages sent from the shop’s contact page.') + (list.length ? list.map(function (q) {
+        return '<div class="card"><div class="card-h"><h3>' + esc(q.name) + '</h3><span class="tag' + (q.status === 'new' ? ' blue' : '') + '">' + { new: 'New', replied: 'Replied', closed: 'Closed' }[q.status] + '</span><span class="muted small">' + when(q.created_at) + '</span></div>' + '<p><a href="' + wa(q.phone) + '" target="_blank" rel="noopener">' + esc(q.phone) + '</a>' + (q.product ? ' · about ' + esc(q.product) : '') + '</p><p style="white-space:pre-wrap">' + esc(q.message) + '</p><div class="actions">' + ['new', 'replied', 'closed'].filter(function (s) { return s !== q.status; }).map(function (s) { return '<button type="button" class="small ghost" data-q="' + q.id + '" data-s="' + s + '">Mark ' + s + '</button>'; }).join('') + '</div></div>';
+      }).join('') : '<div class="card">' + empty('No enquiries yet', '', 'chat') + '</div>');
       $$('[data-q]').forEach(function (b) { b.onclick = function () { api('/enquiries/' + b.getAttribute('data-q'), { method: 'PUT', body: { status: b.getAttribute('data-s') } }).then(function () { route(); pulse(); }).catch(fail); }; });
     });
   };
 
-  /* content */
+  /* ================= CONTENT ================= */
   pages.content = function () {
     return api('/settings').then(function (S) {
-      var cols = S.collections || {};
-      view.innerHTML = '<h1>Homepage &amp; content</h1><p class="muted">Text changes reach the shop pages within an hour, or straight away with Publish now (when it is set up).</p>' +
-        '<form class="card" id="hf"><h3>Homepage banner</h3><div class="row2">' + field('Small line above the headline', 'label', S.hero.label, 'maxlength="80"') + field('Headline', 'headline', S.hero.headline, 'maxlength="40"') + field('Button text', 'button', S.hero.button, 'maxlength="30"') + field('Button link (a shop page)', 'link', S.hero.link, 'maxlength="80" pattern="/[a-z0-9/-]*"') + '</div>' + field('Photo description for screen readers', 'image_alt', S.hero.image_alt, 'maxlength="120"') +
-        '<div class="cols"><div><p class="muted">Computer photo (wide, 16:9)</p><img class="hero-prev" src="' + esc(S._banner.hero) + '" alt=""><label>Replace<input type="file" accept="image/*" data-banner="hero"></label></div><div><p class="muted">Phone photo (portrait, 4:5)</p><img class="hero-prev" src="' + esc(S._banner['hero-m']) + '" alt=""><label>Replace<input type="file" accept="image/*" data-banner="hero-m"></label></div></div><button>Save banner text</button></form>' +
-        '<form class="card" id="af"><h3>Announcement bar</h3><p class="muted">One message per line. They rotate at the top of every page.</p><textarea name="announcements" maxlength="800">' + esc((S.announcements || []).join('\n')) + '</textarea><p><button>Save announcements</button></p></form>' +
-        '<form class="card" id="colf"><h3>Category pages</h3>' + Object.keys(cols).map(function (k, i) { return '<fieldset style="border:0;padding:0;margin:0 0 14px"><legend><b>' + esc(k) + '</b></legend>' + '<input type="hidden" name="k' + i + '" value="' + esc(k) + '">' + field('Page title', 't' + i, cols[k].title, 'maxlength="80"') + area('Intro', 'i' + i, cols[k].intro, 'maxlength="400"') + '</fieldset>'; }).join('') + '<button>Save category pages</button></form>';
-      var save = function (data) { return api('/settings', { method: 'PUT', body: data }).then(function () { toast('Saved.'); }).catch(fail); };
-      $('#hf').onsubmit = function (e) { e.preventDefault(); save({ hero: formData(e.target) }); };
-      $('#af').onsubmit = function (e) { e.preventDefault(); save({ announcements: e.target.announcements.value.split('\n') }); };
-      $('#colf').onsubmit = function (e) {
-        e.preventDefault(); var d = formData(e.target), out = {};
-        Object.keys(cols).forEach(function (k, i) { out[d['k' + i]] = { title: d['t' + i], intro: d['i' + i] }; });
-        save({ collections: out });
-      };
+      var cols = S.collections || {}, hero = S.hero || {};
+      view.innerHTML = head('Homepage & content', 'Text changes reach the shop within an hour, or straight away with Publish now.') +
+        '<form class="card" id="hf"><h3>Homepage banner</h3><div class="row2">' + field('Small line above the headline', 'label', hero.label, 'maxlength="80"') + field('Headline', 'headline', hero.headline, 'maxlength="40"') + field('Button text', 'button', hero.button, 'maxlength="30"') + field('Button link (a shop page)', 'link', hero.link, 'maxlength="80" pattern="/[a-z0-9/-]*"') + '</div>' + field('Photo description for screen readers', 'image_alt', hero.image_alt, 'maxlength="120"') +
+        '<div class="grid2"><div><p class="muted small">Computer photo (wide, 16:9)</p><img class="hero-prev" src="' + esc(S._banner.hero) + '" alt=""><label class="btn ghost small upload">Replace<input type="file" accept="image/*" data-banner="hero"></label></div><div><p class="muted small">Phone photo (portrait, 4:5)</p><img class="hero-prev" src="' + esc(S._banner['hero-m']) + '" alt=""><label class="btn ghost small upload">Replace<input type="file" accept="image/*" data-banner="hero-m"></label></div></div><p class="err" role="alert"></p><button>Save banner text</button></form>' +
+        '<form class="card" id="anf"><h3>Announcement bar</h3><p class="muted small">One message per line. They rotate at the top of every page.</p><textarea name="announcements" maxlength="800">' + esc((S.announcements || []).join('\n')) + '</textarea><p class="err" role="alert"></p><p><button>Save announcements</button></p></form>' +
+        '<form class="card" id="colf"><h3>Category pages</h3>' + (Object.keys(cols).length ? Object.keys(cols).map(function (k, i) { return '<fieldset><p class="eyebrow">' + esc(k) + '</p><input type="hidden" name="k' + i + '" value="' + esc(k) + '">' + field('Page title', 't' + i, cols[k].title, 'maxlength="80"') + area('Intro', 'i' + i, cols[k].intro, 'maxlength="400"') + '</fieldset>'; }).join('') + '<p class="err" role="alert"></p><button>Save category pages</button>' : '<p class="muted">No category pages yet.</p>') + '</form>';
+      var save = function (data) { return api('/settings', { method: 'PUT', body: data }); }, ok = function () { toast('Saved.'); };
+      bind($('#hf'), function (v) { return save({ hero: v }); }, ok);
+      bind($('#anf'), function (v) { return save({ announcements: v.announcements.split('\n') }); }, ok);
+      bind($('#colf'), function (v) { var out = {}; Object.keys(cols).forEach(function (k, i) { out[v['k' + i]] = { title: v['t' + i], intro: v['i' + i] }; }); return save({ collections: out }); }, ok);
       $$('[data-banner]').forEach(function (inp) {
         inp.onchange = function () {
           var file = inp.files[0], tag = inp.getAttribute('data-banner'); if (!file) return;
           toast('Uploading…');
-          var big = tag === 'hero' ? shrink(file, 1600, 900, 16 / 9) : shrink(file, 800, 1000, 4 / 5);
-          big.then(function (b) { return (tag === 'hero' ? shrink(file, 800, 450, 16 / 9) : shrink(file, 400, 500, 4 / 5)).then(function (s) { var fd = new FormData(); fd.append('big', b, 'big.webp'); fd.append('small', s, 'small.webp'); return api('/banner/' + tag, { method: 'POST', form: fd }); }); })
+          (tag === 'hero' ? shrink(file, 1600, 900, 16 / 9) : shrink(file, 800, 1000, 4 / 5)).then(function (b) { return (tag === 'hero' ? shrink(file, 800, 450, 16 / 9) : shrink(file, 400, 500, 4 / 5)).then(function (s) { var fd = new FormData(); fd.append('big', b, 'big.webp'); fd.append('small', s, 'small.webp'); return api('/banner/' + tag, { method: 'POST', form: fd }); }); })
             .then(function () { toast('Banner photo replaced.'); route(); }).catch(fail);
         };
       });
     });
   };
 
-  /* delivery and payment */
+  /* ================= DELIVERY & PAYMENT ================= */
   pages.delivery = function () {
     return api('/settings').then(function (S) {
       var sh = S.shipping || {}, rates = (sh.rates || []).concat([{ city: '', fee: '' }, { city: '', fee: '' }, { city: '', fee: '' }]);
       var bank = S.bank || {}, raast = S.raast || {};
-      view.innerHTML = '<h1>Delivery &amp; payment</h1>' +
-        '<form class="card" id="shf"><h3>Delivery charges</h3><p class="muted">Leave a charge empty to agree it with the customer on WhatsApp. Pickup in Lahore is always free.</p><div class="row2">' + field('Charge for any other city, PKR', 'default_fee', sh.default_fee, 'type="number" min="0" placeholder="Agree on WhatsApp"') + field('Free delivery on orders over, PKR', 'free_over', sh.free_over, 'type="number" min="1" placeholder="Off"') + '</div>' +
-        '<table><thead><tr><th>City</th><th>Charge, PKR</th></tr></thead><tbody>' + rates.map(function (r, i) { return '<tr><td><input name="c' + i + '" value="' + esc(r.city) + '" maxlength="60" aria-label="City"></td><td><input name="f' + i + '" type="number" min="0" value="' + esc(r.fee == null ? '' : r.fee) + '" aria-label="Charge"></td></tr>'; }).join('') + '</tbody></table><p class="muted">Save to get more empty rows.</p><button>Save delivery charges</button></form>' +
-        '<form class="card" id="hof"><h3>Holding pieces</h3><div class="row2">' + field('Hours a piece is held before payment', 'hold_hours', S.hold_hours, 'type="number" min="1" max="240"') + field('Warn me when stock is at or below', 'low_stock', S.low_stock == null ? 1 : S.low_stock, 'type="number" min="0"') + field('WhatsApp number for orders', 'whatsapp', S.whatsapp, 'pattern="92[0-9]{10}" title="Like 923001234567"') + '</div><button>Save</button></form>' +
-        '<form class="card" id="pyf"><h3>Payment details shown to customers</h3><p class="muted">Type these yourself from your bank app. The IBAN is checked before it is saved.</p><div class="row2">' + field('Raast ID', 'raast_id', raast.raast_id, 'maxlength="40"') + field('Raast account title', 'raast_title', raast.account_title, 'maxlength="80"') + '</div><div class="row2">' + field('Bank', 'bank_name', bank.name, 'maxlength="60"') + field('Account title', 'account_title', bank.account_title, 'maxlength="80"') + field('Account number', 'account_no', bank.account_no, 'maxlength="30" autocomplete="off"') + field('IBAN', 'iban', bank.iban, 'maxlength="34" autocomplete="off"') + '</div><p class="err" role="alert"></p><button>Save payment details</button></form>' +
-        '<div class="card"><h3>Online card payments</h3><p class="muted">Not set up yet. Orders are marked as paid by hand on each order page. A payment gateway can be added later.</p></div>';
-      var save = function (data, f) { return api('/settings', { method: 'PUT', body: data }).then(function () { toast('Saved.'); route(); }).catch(function (err) { var e = f && $('.err', f); if (e) e.textContent = err.message; else fail(err); }); };
-      $('#shf').onsubmit = function (e) { e.preventDefault(); var d = formData(e.target); save({ shipping: { default_fee: d.default_fee, free_over: d.free_over, rates: rates.map(function (r, i) { return { city: d['c' + i], fee: d['f' + i] }; }) } }); };
-      $('#hof').onsubmit = function (e) { e.preventDefault(); save(formData(e.target)); };
-      $('#pyf').onsubmit = function (e) { e.preventDefault(); var d = formData(e.target); save({ raast: { raast_id: d.raast_id, account_title: d.raast_title }, bank: { name: d.bank_name, account_title: d.account_title, account_no: d.account_no, iban: d.iban } }, e.target); };
-    });
-  };
-
-  /* reports */
-  pages.reports = function (arg, qs) {
-    var days = qs.get('days') || '30';
-    return api('/reports?days=' + days).then(function (r) {
-      var t = r.totals, views = r.visits.reduce(function (s, v) { return s + v.views; }, 0);
-      var series = function (rows, key) {
-        var map = {}; rows.forEach(function (x) { map[x.day] = x[key] || 0; });
-        var out = [], d = new Date(); d.setUTCDate(d.getUTCDate() - r.days + 1);
-        for (var i = 0; i < r.days; i++) { var k = d.toISOString().slice(0, 10); out.push([k, map[k] || 0]); d.setUTCDate(d.getUTCDate() + 1); }
-        var top = Math.max.apply(null, out.map(function (x) { return x[1]; })), max = top || 1;
-        return '<div class="bars">' + out.map(function (x) { return '<i style="height:' + (x[1] / max * 100) + '%" title="' + day(x[0]) + ': ' + (key === 'views' ? x[1] + ' views' : money(x[1])) + '"></i>'; }).join('') + '</div><p class="muted">' + day(out[0][0]) + ' to ' + day(out[out.length - 1][0]) + '. ' + (top ? 'Highest day: ' + (key === 'views' ? top + ' views' : money(top)) + '.' : 'Nothing yet in this period.') + '</p>';
-      };
-      var list = function (title, rows, fmt) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? '<ul class="list">' + rows.map(function (x) { return '<li><span>' + esc(x.name || x.title) + '</span><span>' + fmt(x) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">No data yet.</p>') + '</div>'; };
-      view.innerHTML = '<h1>Reports</h1><form class="tools" id="rf"><label>Period<select name="days">' + [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === String(r.days) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></form>' +
-        '<div class="grid">' + stat(money(t.paid), 'Paid, after refunds') + stat(money(t.ordered), 'Ordered') + stat(t.orders, 'Orders') + stat(t.orders ? money(Math.round(t.ordered / t.orders)) : '–', 'Average order') + stat(views, 'Page views') + stat(views ? (t.orders / views * 100).toFixed(1) + '%' : '–', 'Orders per 100 views') + stat(money(t.discounts), 'Given in discounts') + stat(money(t.refunded), 'Refunded') + '</div>' +
-        '<div class="card"><h3>Paid per day</h3>' + series(r.sales, 'paid') + '</div><div class="card"><h3>Page views per day</h3>' + series(r.visits, 'views') + '</div>' +
-        '<div class="cols">' + list('Best sellers', r.top, function (x) { return x.qty + (x.unit === 'metre' ? ' m' : ' pcs') + ' · ' + money(x.revenue); }) + list('Where visitors came from', r.sources, function (x) { return x.views; }) + list('Most viewed pages', r.pages, function (x) { return x.views; }) + list('Countries', r.countries, function (x) { return x.views; }) + list('Devices', r.devices, function (x) { return x.views; }) + '</div>' +
-        '<p class="muted">Shop only. Counted without cookies and without storing addresses. Search engines and link previews are left out.</p>';
-      $('#rf select').onchange = function (e) { location.hash = '#/reports?days=' + e.target.value; };
+      view.innerHTML = head('Delivery & payment', 'Charges, holding time, stock alert levels and the payment details customers see.') +
+        '<div class="grid2"><form class="card" id="hof"><h3>Orders and stock alerts</h3>' + field('Hours a piece is held before payment', 'hold_hours', S.hold_hours, 'type="number" min="1" max="240"') + '<div class="row2">' + field('Low stock alert at, pieces', 'low_stock', S.low_stock == null ? 0 : S.low_stock, 'type="number" min="0"') + field('Low stock alert at, metres', 'low_stock_m', S.low_stock_m == null ? 0 : S.low_stock_m, 'type="number" min="0"') + '</div><p class="muted small">0 turns the alert off. Out-of-stock alerts are always on.</p>' + field('WhatsApp number for orders', 'whatsapp', S.whatsapp, 'pattern="92[0-9]{10}" title="Like 923001234567"') + '<p class="err" role="alert"></p><button>Save</button></form>' +
+        '<form class="card" id="shf"><h3>Delivery charges</h3><p class="muted small">Leave a charge empty to agree it on WhatsApp. Pickup in Lahore is always free.</p><div class="row2">' + field('Any other city, PKR', 'default_fee', sh.default_fee, 'type="number" min="0" placeholder="Agree on WhatsApp"') + field('Free delivery over, PKR', 'free_over', sh.free_over, 'type="number" min="1" placeholder="Off"') + '</div>' +
+        '<table><thead><tr><th>City</th><th>Charge, PKR</th></tr></thead><tbody>' + rates.map(function (r, i) { return '<tr><td><input name="c' + i + '" value="' + esc(r.city) + '" maxlength="60" aria-label="City"></td><td><input name="f' + i + '" type="number" min="0" value="' + esc(r.fee == null ? '' : r.fee) + '" aria-label="Charge"></td></tr>'; }).join('') + '</tbody></table><p class="muted small">Save to get more empty rows.</p><p class="err" role="alert"></p><button>Save delivery charges</button></form></div>' +
+        '<form class="card" id="pyf" autocomplete="off"><h3>Payment details shown to customers</h3><p class="muted small">Type these yourself from your bank app. The IBAN is checked before it is saved.</p><div class="row2">' + field('Raast ID', 'raast_id', raast.raast_id, 'maxlength="40"') + field('Raast account title', 'raast_title', raast.account_title, 'maxlength="80"') + field('Bank', 'bank_name', bank.name, 'maxlength="60"') + field('Account title', 'account_title', bank.account_title, 'maxlength="80"') + field('Account number', 'account_no', bank.account_no, 'maxlength="30" autocomplete="off"') + field('IBAN', 'iban', bank.iban, 'maxlength="34" autocomplete="off"') + '</div><p class="err" role="alert"></p><button>Save payment details</button></form>' +
+        '<div class="card"><h3>Online card payments</h3><p class="muted">Not connected. Payments are confirmed by hand on each order after you see the money arrive.</p></div>';
+      var save = function (data) { return api('/settings', { method: 'PUT', body: data }); }, ok = function () { toast('Saved.'); route(); };
+      bind($('#hof'), function (v) { return save(v); }, ok);
+      bind($('#shf'), function (d) { return save({ shipping: { default_fee: d.default_fee, free_over: d.free_over, rates: rates.map(function (r, i) { return { city: d['c' + i], fee: d['f' + i] }; }) } }); }, ok);
+      bind($('#pyf'), function (d) { return save({ raast: { raast_id: d.raast_id, account_title: d.raast_title }, bank: { name: d.bank_name, account_title: d.account_title, account_no: d.account_no, iban: d.iban } }); }, ok);
     });
   };
 
   /* ---------- router ---------- */
+  var TITLES = { '': 'Dashboard', analytics: 'Analytics', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Products', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   function route() {
+    if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');
-    var name = seg[0] || '', arg = seg[1] ? decodeURIComponent(seg[1]) : '';
-    var on = $$('.nav a').filter(function (a) { var on = a.getAttribute('href') === '#/' + name; a.classList.toggle('on', on); return on; })[0];
-    $('#bar-t').textContent = on ? on.childNodes[0].textContent.trim() : 'ENZO Textiles';
-    $('#side').classList.remove('open');
-    var go = name === 'orders' && /^\d+$/.test(arg) ? function () { return orderPage(arg); } : pages[name] ? function () { return pages[name](arg, qs); } : pages[''];
-    view.innerHTML = '<p class="muted">Loading…</p>';
-    go().then(function () { view.focus({ preventScroll: true }); }).catch(function (e) { if (e.message !== 'Sign in again.') view.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
+    var name = pages[seg[0]] ? seg[0] : '', arg = seg[1] ? decodeURIComponent(seg[1]) : '';
+    $$('#nav a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-nav') === name); });
+    $('#bar-t').textContent = TITLES[name] || 'ENZO';
+    $('#side').classList.remove('open'); $('#modal').hidden = true;
+    view.innerHTML = '<p class="loading">Loading…</p>';
+    pages[name](arg, qs).then(function () { view.focus({ preventScroll: true }); window.scrollTo(0, 0); })
+      .catch(function (e) { if (e.message !== 'Sign in again.') view.innerHTML = '<div class="card">' + empty(e.message, 'Go back to the dashboard or choose another page.', 'alert') + '</div>'; });
   }
   window.addEventListener('hashchange', route);
 
   function start() {
-    api('/pulse').then(function () {
+    api('/me').then(function (d) {
+      ME = d; PERMS = d.perms;
       $('#login').hidden = true; $('#app').hidden = false;
-      route(); pulse();
+      buildNav(); route(); pulse();
       clearInterval(start.t); start.t = setInterval(pulse, 60000);
     }).catch(function () {});
   }

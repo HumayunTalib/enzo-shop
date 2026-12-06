@@ -1,0 +1,74 @@
+# ENZO retail administration: change record (v2, 6 December 2026)
+
+The admin at `shop.enzolhr.com/secure-admin-portal` was rebuilt into a full retail system.
+The storefront and the main site (enzolhr.com) keep working as before.
+
+## Files changed
+
+| File | Change |
+|---|---|
+| `worker/migrate-v2.sql` | New. Database upgrade from v1 to v2 (see below). |
+| `worker/src/lib.js` | New. Shared helpers: validation, date ranges in Pakistan time, roles, password hashing, audit and notification statements, catalogue, quote, FIFO thaan allocation. |
+| `worker/src/admin.js` | New. Admin API: products, bulk edit, inventory, thaans, orders, payments, refunds, cancellation, customers, expenses, discounts, enquiries, settings, staff, audit, notifications, invoice and packing slip. |
+| `worker/src/reports.js` | New. Dashboard, analytics and finance figures, and CSV exports. |
+| `worker/src/index.js` | Rewritten. Public API, staff sign-in, sessions per user, thaan-aware checkout inside one transaction. |
+| `worker/src/admin/index.html`, `app.ui.css`, `app.ui.js` | Rewritten interface: charcoal navigation, light workspace, icons, 16 modules. |
+| `worker/test-admin.mjs` | New. 107 functional checks. Local server only. |
+| `scripts/build.js` | Product pages use the SEO title and description when they are set. |
+
+## Database changes (`migrate-v2.sql`)
+
+Backed up first: `enzo-backups/enzo-shop-before-v2-20261206-1428.sql` (not in git; holds customer data).
+
+- Products: `status` (active, draft, archived), `grade` (A, B), `fabric_type`, `cost_price`, `cost_per_m`, `seo_title`, `seo_desc`.
+- Orders: statuses are now Pending, Confirmed, Processing, Ready for dispatch, Dispatched, Delivered, Cancelled, Refunded
+  (old new → pending, packed → ready, shipped → dispatched). Added `email`, `cancel_reason`.
+- Order lines keep a snapshot of article, category, shade, grade and cost at the time of sale.
+- New tables: `thaans`, `stock_moves` (the movement log), `payments`, `expenses`, `users`, `audit`, `notifications`, `meta`.
+- Opening balances were written so the movement log adds up to current stock. Verified on the live database: 9 pieces = 9 in the log.
+- All sessions were cleared, so everyone signs in again.
+
+## Features
+
+- **Dashboard**: revenue, net sales, gross profit (only where cost is known, with coverage), collected, outstanding, refunds, expenses, average order; order counts by stage, items per order, conversion; metres and pieces in stock, value at retail and cost, articles, shades, low and out of stock, B-quality; customers, new, returning, retention. Today, 7, 30, 90 days or custom dates, each compared with the period before. Revenue and order charts, best articles and shades, stock by category, recent orders and payments, low-stock list, top customers.
+- **Products**: SKU, article, category, fabric type, finish, shade and swatch, grade, piece and metre prices, private cost prices, status, shop visibility, SEO title, description and web address, photos. Bulk status, visibility, category, grade and price changes. Products with orders cannot be deleted, only archived.
+- **Inventory**: pieces and metres per shade; reserved, sold, damaged and wastage; value. Thaans with number, grade, metres received and left, cost, location; moving a thaan is logged. Receive, damage, wastage, adjustment (reason required) and customer returns. Metre sales take from the oldest thaan first. Stock never goes below zero, and simultaneous orders cannot sell the same piece or metre twice.
+- **Orders**: filters by stage, payment, dates and text; CSV export; edit customer and delivery details (logged); forward-only stage changes; record payment, failed payment and refund; cancel with stock returned once; invoice and packing slip to print.
+- **Customers**: built from orders by phone number; orders, paid, average order, last purchase, first purchase; segments new, returning, top 10% and lapsed (no order for 90 days); notes and email; CSV.
+- **Finance**: gross, discounts, refunds, net, delivery, collected, receivable; by method; transactions with CSV; reconciliation of each order's paid amount against its payment records and missing references; failed payments; expenses.
+- **Analytics**: revenue by day, article, category, shade, weekday and city, with margin where cost is known; cancellations and refunds with reasons; days of stock left at the current pace, slow movers, turnover; shop traffic by source, page, country and device. Every table downloads as CSV for the chosen dates.
+- **Notifications**: new order, payment, failed payment, refund, cancellation, low and out of stock (once a day per product), unusual stock changes, enquiries. Each links to its record. Optional desktop alerts.
+- **Staff and roles**: Super Administrator, Store Manager, Inventory Manager, Order Manager, Finance Manager, Content Manager. Checked on the server for every request.
+- **Audit log**: sign-ins, failed sign-ins, price and product changes, stock changes, payments, refunds, cancellations, settings, staff changes. Searchable, CSV.
+
+## Security
+
+- Owner signs in with the `ADMIN_PASSWORD` secret (username empty or `owner`). Staff passwords: PBKDF2-SHA256, 100,000 rounds, random salt per user.
+- Session cookie: HttpOnly, Secure, SameSite=Strict, limited to the admin path, 12 hours. Deactivating a user or changing their role or password ends their sessions.
+- Five failed sign-ins in 15 minutes block sign-in from that connection.
+- Changes need a custom header and the shop's own origin (blocks cross-site requests). All SQL uses bound parameters. Input is validated on the server.
+- The admin page sends `noindex`, a strict Content-Security-Policy and no secrets. Cost prices and bank details only reach roles allowed to see them; the storefront export never contains costs.
+
+## Definitions
+
+- Gross sales = item value of orders not cancelled. Net sales = gross − discounts − refunds. Revenue = order totals including delivery.
+- Collected = payments recorded in the period. Outstanding / receivable = balance due on every open order.
+- Conversion = orders per 100 shop page views. Retention = share of the previous period's customers who ordered again.
+- Days of stock left = current stock ÷ average daily sales in the chosen period (a forecast).
+
+## Tests
+
+- `node worker/test-admin.mjs` against the local server: 107 passed, 0 failed (twice). Covers sign-in, header and origin checks, SQL text in searches, product CRUD and storefront sync, bulk prices, thaans, FIFO, damage, below-zero refusal, stage rules, payments, refunds with restock, cancellation, 6 simultaneous buyers of one piece (exactly 1 succeeds), 4 simultaneous buyers of 20 m from 48 m (exactly 2 succeed), notifications, invoice, packing slip, every CSV, dashboard and finance figures against direct database queries, every role's access, password storage, deactivation, rate limit.
+- `node scripts/test.js` (storefront): links, reservation, sold piece removed, no page errors.
+- All 23 admin screens opened in a browser at desktop and phone width with no console errors.
+- Live after upgrade: order kept (now Pending), stock log matches stock, shop pages and API answer, admin answers 401 without sign-in, enzolhr.com unchanged.
+
+## Limitations and decisions to confirm
+
+- No cost prices exist yet, so profit and cost value show "—" until costs are entered.
+- Grade is "not set" on existing products; nothing was guessed.
+- Each product row is one shade; an article groups shades by its article name. To sell B grade separately, add it as its own product.
+- Payments are confirmed by hand. No payment gateway is connected (planned separately).
+- Customers are matched by phone number. Customer accounts on the shop are not built.
+- Low-stock levels start at 0 (off). Set them under Delivery & payment.
+- Page-view numbers count shop pages only, without cookies.
