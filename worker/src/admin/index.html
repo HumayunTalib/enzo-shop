@@ -4,36 +4,57 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0A0A0A">
 <title>ENZO shop admin</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/secure-admin-portal/app.css">
 <script src="/secure-admin-portal/app.js" defer></script>
 </head>
 <body>
 <div id="login" hidden>
-  <form class="card login" id="login-form">
-    <h1>ENZO shop admin</h1>
-    <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
-    <p class="err" role="alert"></p>
-    <button class="btn">Sign in</button>
-  </form>
+  <div class="login-art">
+    <img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122">
+    <p>Shop administration</p>
+  </div>
+  <div class="login-side">
+    <form class="login" id="login-form">
+      <p class="eyebrow">Private</p>
+      <h1>Sign in</h1>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+      <p class="err" role="alert"></p>
+      <button class="btn">Sign in</button>
+    </form>
+  </div>
 </div>
 <div id="app" hidden>
-  <header class="bar">
-    <button type="button" class="ghost menu-btn" id="menu-btn" aria-label="Menu">☰</button>
-    <b>ENZO shop admin</b>
-    <span class="bar-r"><a href="https://shop.enzolhr.com/" target="_blank" rel="noopener">View shop</a><button type="button" class="ghost" id="publish">Publish now</button><button type="button" class="ghost" id="logout">Sign out</button></span>
-  </header>
-  <nav class="side" id="side">
-    <a href="#/">Dashboard</a>
-    <a href="#/orders">Orders <span class="pill" id="n-orders" hidden></span></a>
-    <a href="#/products">Products</a>
-    <a href="#/customers">Customers</a>
-    <a href="#/discounts">Discount codes</a>
-    <a href="#/enquiries">Enquiries <span class="pill" id="n-enq" hidden></span></a>
-    <a href="#/content">Homepage &amp; content</a>
-    <a href="#/delivery">Delivery &amp; payment</a>
-    <a href="#/reports">Reports</a>
+  <nav class="side" id="side" aria-label="Admin">
+    <a class="brand" href="#/"><img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122"><span>Admin</span></a>
+    <div class="nav">
+      <p class="nav-h">Overview</p>
+      <a href="#/">Dashboard</a>
+      <a href="#/reports">Reports</a>
+      <p class="nav-h">Sales</p>
+      <a href="#/orders">Orders <span class="pill" id="n-orders" hidden></span></a>
+      <a href="#/customers">Customers</a>
+      <a href="#/enquiries">Enquiries <span class="pill" id="n-enq" hidden></span></a>
+      <p class="nav-h">Catalogue</p>
+      <a href="#/products">Products</a>
+      <a href="#/discounts">Discount codes</a>
+      <p class="nav-h">Shop</p>
+      <a href="#/content">Homepage &amp; content</a>
+      <a href="#/delivery">Delivery &amp; payment</a>
+    </div>
+    <div class="side-foot">
+      <a href="https://shop.enzolhr.com/" target="_blank" rel="noopener">View shop ↗</a>
+      <button type="button" class="link" id="logout">Sign out</button>
+    </div>
   </nav>
+  <header class="bar">
+    <button type="button" class="menu-btn" id="menu-btn" aria-label="Menu" aria-controls="side">Menu</button>
+    <span class="bar-t" id="bar-t">ENZO Textiles</span>
+    <span class="bar-r"><button type="button" class="btn ghost small" id="publish">Publish now</button></span>
+  </header>
   <main id="view" tabindex="-1"></main>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

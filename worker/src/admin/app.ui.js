@@ -59,6 +59,7 @@
   $('#logout').addEventListener('click', function () { api('/logout', { method: 'POST' }).then(function () { showLogin('Signed out.'); }).catch(fail); });
   $('#publish').addEventListener('click', function () { api('/publish', { method: 'POST' }).then(function (d) { toast(d.message); }).catch(fail); });
   $('#menu-btn').addEventListener('click', function () { $('#side').classList.toggle('open'); });
+  document.addEventListener('click', function (e) { var side = $('#side'); if (side.classList.contains('open') && !side.contains(e.target) && !e.target.closest('#menu-btn')) side.classList.remove('open'); });
 
   /* ---------- new order alerts ---------- */
   var lastOrder = null;
@@ -81,7 +82,7 @@
 
   pages[''] = function () {
     return api('/dashboard').then(function (d) {
-      view.innerHTML = '<h1>Dashboard</h1><div class="grid">' +
+      view.innerHTML = '<p class="eyebrow">' + new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + '</p><h1>' + (new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening') + '</h1><div class="grid">' +
         stat(money(d.sales.today), 'Paid today') + stat(money(d.sales.week), 'Paid, last 7 days') + stat(money(d.sales.month), 'Paid, last 30 days') + stat(d.sales.orders30, 'Orders, last 30 days') +
         stat(d.open.n, 'Open orders', d.open.n, '#/orders') + stat(d.open.unpaid, 'Waiting for payment', d.open.unpaid, '#/orders?status=unpaid') +
         stat(d.late, 'Hold time passed, not paid', d.late, '#/orders?status=late') + stat(d.enquiries, 'New enquiries', d.enquiries, '#/enquiries') + stat(d.views7, 'Page views, last 7 days') + '</div>' +
@@ -317,8 +318,8 @@
         var map = {}; rows.forEach(function (x) { map[x.day] = x[key] || 0; });
         var out = [], d = new Date(); d.setUTCDate(d.getUTCDate() - r.days + 1);
         for (var i = 0; i < r.days; i++) { var k = d.toISOString().slice(0, 10); out.push([k, map[k] || 0]); d.setUTCDate(d.getUTCDate() + 1); }
-        var max = Math.max.apply(null, out.map(function (x) { return x[1]; })) || 1;
-        return '<div class="bars">' + out.map(function (x) { return '<i style="height:' + (x[1] / max * 100) + '%" title="' + day(x[0]) + ': ' + (key === 'views' ? x[1] + ' views' : money(x[1])) + '"></i>'; }).join('') + '</div><p class="muted">' + day(out[0][0]) + ' to ' + day(out[out.length - 1][0]) + '. Highest day: ' + (key === 'views' ? max + ' views' : money(max)) + '.</p>';
+        var top = Math.max.apply(null, out.map(function (x) { return x[1]; })), max = top || 1;
+        return '<div class="bars">' + out.map(function (x) { return '<i style="height:' + (x[1] / max * 100) + '%" title="' + day(x[0]) + ': ' + (key === 'views' ? x[1] + ' views' : money(x[1])) + '"></i>'; }).join('') + '</div><p class="muted">' + day(out[0][0]) + ' to ' + day(out[out.length - 1][0]) + '. ' + (top ? 'Highest day: ' + (key === 'views' ? top + ' views' : money(top)) + '.' : 'Nothing yet in this period.') + '</p>';
       };
       var list = function (title, rows, fmt) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? '<ul class="list">' + rows.map(function (x) { return '<li><span>' + esc(x.name || x.title) + '</span><span>' + fmt(x) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">No data yet.</p>') + '</div>'; };
       view.innerHTML = '<h1>Reports</h1><form class="tools" id="rf"><label>Period<select name="days">' + [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === String(r.days) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></form>' +
@@ -334,7 +335,8 @@
   function route() {
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');
     var name = seg[0] || '', arg = seg[1] ? decodeURIComponent(seg[1]) : '';
-    $$('.side a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#/' + name); });
+    var on = $$('.nav a').filter(function (a) { var on = a.getAttribute('href') === '#/' + name; a.classList.toggle('on', on); return on; })[0];
+    $('#bar-t').textContent = on ? on.childNodes[0].textContent.trim() : 'ENZO Textiles';
     $('#side').classList.remove('open');
     var go = name === 'orders' && /^\d+$/.test(arg) ? function () { return orderPage(arg); } : pages[name] ? function () { return pages[name](arg, qs); } : pages[''];
     view.innerHTML = '<p class="muted">Loading…</p>';
