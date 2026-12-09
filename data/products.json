@@ -11,7 +11,7 @@
     "length_m": null,
     "price_pkr": 3569,
     "status": "available",
-    "description": "Matte fabric in black, sold unstitched.",
+    "description": "Matte PV fabric in black, sold unstitched as one 4 m piece.",
     "note": "You receive unstitched fabric, not a stitched suit. The model photo and video are AI-generated."
   },
   {
@@ -26,7 +26,7 @@
     "length_m": null,
     "price_pkr": 3569,
     "status": "available",
-    "description": "Matte fabric in navy, sold unstitched.",
+    "description": "Matte PV fabric in navy, sold unstitched as one 4 m piece.",
     "note": "You receive unstitched fabric, not a stitched suit. The model photo and video are AI-generated."
   },
   {
@@ -40,8 +40,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in teal, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in teal, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-002",
@@ -54,8 +54,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in navy, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in navy, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-003",
@@ -68,8 +68,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in black, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in black, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-004",
@@ -82,8 +82,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in plum, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in plum, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-005",
@@ -96,8 +96,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in forest green, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in forest green, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-006",
@@ -110,8 +110,8 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in brown, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in brown, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   },
   {
     "code": "MOSES-007",
@@ -124,7 +124,7 @@
     "length_m": null,
     "price_pkr": 3969,
     "status": "available",
-    "description": "Finished PV Blend fabric in royal blue, sold as one whole piece.",
-    "note": "The woven edge reads “Wostar Wool”. The fabric is a PV (polyester-viscose) blend, not wool."
+    "description": "PV blend fabric in royal blue, made by ENZO from yarn to finish. Sold unstitched as one 4 m piece.",
+    "note": "The selvedge carries our Wostar Wool mark. The fabric is a PV (polyester-viscose) blend, not wool."
   }
 ]

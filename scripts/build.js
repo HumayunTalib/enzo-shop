@@ -121,10 +121,11 @@ const crumbs = list => `<nav class="muted crumbs" aria-label="Breadcrumb">${list
 const faq = [
   ['Is the fabric stitched?', 'No. You receive unstitched fabric, ready for your tailor.'],
   ['What is the fabric made of?', 'Each product page lists the fibre, finish and code we have checked. If a detail you need is not listed, ask us on WhatsApp before you pay and we will check it on the piece.'],
+  ['What does the construction mean?', 'For example, 64 x 64 / 26s x 26s means 64 warp and 64 weft threads per inch, woven from 26s count yarn. It is the same for every lot of that article.'],
   ['Will a repeat purchase match?', 'Every shade of an article is made to the same construction and finish. Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
-  ['How much fabric do I need?', 'It depends on your size and the cut. Use our <a href="https://enzolhr.com/journal/shalwar-kameez-fabric-quantity.html">fabric quantity guide</a>, then ask us for the piece length.'],
+  ['How much fabric do I need?', 'Pieces are 4 metres unless the product page says otherwise. Whether that is enough depends on your size and the cut. Use our <a href="https://enzolhr.com/journal/shalwar-kameez-fabric-quantity.html">fabric quantity guide</a>, then ask us for the piece length.'],
   ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.'],
   ['Buying in bulk?', 'This shop sells finished pieces only. For greige or finished fabric by the metre in bulk, go to <a href="https://enzolhr.com/">enzolhr.com</a>.']
 ];
@@ -212,7 +213,7 @@ products.forEach(p => {
   const free = products.filter(x => x !== p && x.status === 'available');
   const more = [...free.filter(x => x.quality === p.quality).slice(0, 2), ...free.filter(x => x.quality !== p.quality)].concat(free.filter(x => x.quality === p.quality).slice(2)).slice(0, 4);
   const sp = specOf(p), length = p.length_m ? p.length_m + ' m' : sp.length;
-  const rows = [['Quality', p.quality], ['Colour', p.colour], sp.fibre ? ['Fibre', sp.fibre] : null, sp.blend ? ['Blend', sp.blend] : null, p.finish ? ['Finish', p.finish] : null, sp.process ? ['Dyeing & finish', sp.process] : null, sp.greige ? ['Greige base', sp.greige] : null, sp.width ? ['Width', sp.width] : null, sp.weight ? ['Weight', sp.weight] : null, length ? ['Piece length', length] : null, sp.makes ? ['One piece makes', sp.makes] : null, sp.care ? ['Care', sp.care] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
+  const rows = [['Quality', p.quality], ['Colour', p.colour], ...[['fibre', 'Fibre'], ['blend', 'Blend']].map(([k, l]) => sp[k] ? [l, sp[k]] : null), p.finish ? ['Finish', p.finish] : null, ...[['construction', 'Construction'], ['yarn', 'Yarn'], ['loom', 'Woven on'], ['made', 'Made'], ['process', 'Dyeing & finish'], ['width', 'Width'], ['weight', 'Weight']].map(([k, l]) => sp[k] ? [l, sp[k]] : null), length ? ['Piece length', length] : null, sp.makes ? ['One piece makes', sp.makes] : null, sp.care ? ['Care', sp.care] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
   const material = sp.blend && sp.fibre ? `${sp.fibre}, ${sp.blend}` : sp.fibre || about(p.quality).material;
   page({
     url, title: p.seo_title || `${p.title} Men's Unstitched Fabric`, desc: p.seo_desc || `${p.title}: ${about(p.quality).kind || p.quality + ' fabric'}. ${money(p.price_pkr)}. Reserve on WhatsApp and pay by ${payBy}.`, image: p.og, price: p.price_pkr, photos: p.images.map(i => S.site + i.src),
