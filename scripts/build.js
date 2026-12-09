@@ -10,7 +10,9 @@ const readJson = f => {
 const S = readJson('settings.json');
 const products = readJson('products.json');
 // Material facts per article. Kept in the repo (the admin panel does not overwrite this file).
-const specs = fs.existsSync(at('data', 'specs.json')) ? readJson('specs.json') : {};
+// Specs come from the admin panel (Homepage & content > Fabric specs); data/specs.json is the first-run seed and offline fallback.
+const specs = S.specs || (fs.existsSync(at('data', 'specs.json')) ? readJson('specs.json') : {});
+const SPEC_KEYS = ['fibre', 'blend', 'construction', 'yarn', 'loom', 'made', 'process', 'width', 'weight', 'length', 'makes', 'care'];
 
 /* ---------- check the data, so a typo never reaches the live shop ---------- */
 const problems = [];
@@ -43,9 +45,10 @@ const specOf = p => {
   const src = specs[p.article] || specs[p.quality] || {}, ok = {};
   Object.entries(src).forEach(([k, v]) => {
     if (typeof v !== 'string' || !v.trim()) return;
-    if (/^\[VERIFY/i.test(v.trim())) pending.add(`${p.article || p.quality} ${k}: ${v}`);
-    else ok[k] = v.trim();
+    if (!/^\[VERIFY/i.test(v.trim())) ok[k] = v.trim();
   });
+  const gaps = SPEC_KEYS.filter(k => !ok[k] && !(k === 'length' && p.length_m));
+  if (gaps.length) pending.add(`${p.article || p.quality}: ${gaps.join(', ')}`);
   return ok;
 };
 const bankRows = bank.iban || bank.account_no ? [['Bank', bank.name], ['Account title', bank.account_title], ['Account no', bank.account_no], ['IBAN', bank.iban]].filter(r => r[1]) : [];
@@ -260,4 +263,4 @@ out('/version.txt', (process.env.DATA_VERSION || 'local') + '\n');
 out('/robots.txt', `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${S.site}/sitemap.xml\n`);
 out('/site.webmanifest', JSON.stringify({ name: 'ENZO Textiles Shop', short_name: 'ENZO', start_url: '/', display: 'browser', background_color: '#ffffff', theme_color: '#0A0A0A', icons: [192, 512].map(n => ({ src: `/img/favicon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) }));
 console.log(`Built ${pages.length} pages, ${products.length} products.`);
-if (pending.size) console.log(`Specs still to confirm (hidden from customers until filled in data/specs.json):\n- ${[...pending].join('\n- ')}`);
+if (pending.size) console.log(`Fabric specs not filled in yet (admin > Homepage & content > Fabric specs):\n- ${[...pending].join('\n- ')}`);

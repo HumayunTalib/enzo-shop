@@ -1,4 +1,5 @@
 /* Shared helpers for the ENZO shop server. */
+import seedSpecs from '../../data/specs.json';
 
 export class Bad extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
@@ -54,10 +55,34 @@ export function range(url) {
 // SQL for "the Pakistan day of a stored UTC time"
 export const DAY = col => `date(${col}, '+5 hours')`;
 
+/* ---------- fabric specs: one set per article, edited in Homepage & content ---------- */
+// [key, label on the product page, example shown in the empty admin box]
+export const SPEC_FIELDS = [
+  ['fibre', 'Fibre', 'Polyester-viscose (PV) blend'], ['blend', 'Blend', '90% polyester, 10% viscose'],
+  ['construction', 'Construction', '64 x 64 / 26s x 26s'], ['yarn', 'Yarn', '20/1, doubled'], ['loom', 'Woven on', 'Shuttleless loom'],
+  ['made', 'Made', 'By ENZO, from yarn to finished fabric'], ['process', 'Dyeing & finish', 'Dyed, normal finish'],
+  ['width', 'Width', '54 inches or more'], ['weight', 'Weight', '180 GSM (measured)'], ['length', 'Piece length', '4 m'],
+  ['makes', 'One piece makes', 'One shalwar kameez (checked)'], ['care', 'Care', 'Machine wash cold, iron medium (tested)']
+];
+// Only checked facts are stored: empty boxes and [VERIFY ...] notes are dropped, so they never reach the shop.
+export function cleanSpecs(src) {
+  const out = {};
+  for (const [a, f] of Object.entries(src || {}).slice(0, 100)) {
+    const name = text(a, 60);
+    if (!name || name.startsWith('_') || !f || typeof f !== 'object') continue;
+    const o = {};
+    for (const [k] of SPEC_FIELDS) { const v = text(f[k], 160); if (v && !/^\[VERIFY/i.test(v)) o[k] = v; }
+    out[name] = o;
+  }
+  return out;
+}
+
 /* ---------- settings ---------- */
 export async function getSettings(env) {
   const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'shop'").first();
-  return row ? JSON.parse(row.value) : {};
+  const S = row ? JSON.parse(row.value) : {};
+  if (!S.specs) S.specs = cleanSpecs(seedSpecs); // first run: start from data/specs.json
+  return S;
 }
 export async function salt(env) {
   let row = await env.DB.prepare("SELECT value FROM settings WHERE key = '_salt'").first();

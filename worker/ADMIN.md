@@ -72,3 +72,15 @@ Backed up first: `enzo-backups/enzo-shop-before-v2-20261206-1428.sql` (not in gi
 - Customers are matched by phone number. Customer accounts on the shop are not built.
 - Low-stock levels start at 0 (off). Set them under Delivery & payment.
 - Page-view numbers count shop pages only, without cookies.
+
+## Fabric specs (Homepage & content)
+
+One set of specs per article (fibre, blend, construction, yarn, loom, dyeing & finish, width, weight, piece length, what one piece makes, care). Every colour of the article shows them on its product page.
+
+- Fill in only what you have checked. Empty boxes are not shown on the shop.
+- A new article appears in the list as soon as its first product is saved.
+- Press **Publish now** after saving, or wait for the hourly update.
+
+## Server updates
+
+`.github/workflows/deploy-worker.yml` deploys the server whenever `worker/` changes on `main`. Add two repository secrets once: `CLOUDFLARE_API_TOKEN` (Workers + D1 edit) and `CLOUDFLARE_ACCOUNT_ID`. Until then the job only prints a warning.

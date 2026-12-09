@@ -1,5 +1,5 @@
 /* Admin API. Every route checks the signed-in user's role on the server. */
-import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY } from './lib.js';
+import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY, SPEC_FIELDS, cleanSpecs } from './lib.js';
 import { dashboard, analytics, analyticsCsv, finance } from './reports.js';
 
 const STATUSES = ['pending', 'confirmed', 'processing', 'ready', 'dispatched', 'delivered', 'cancelled', 'refunded'];
@@ -532,16 +532,18 @@ export async function adminApi(req, env, route, m, user) {
     const banner = (await DB.prepare("SELECT id, tag, url FROM images WHERE tag IN ('hero', 'hero-m') ORDER BY id DESC").all()).results;
     const pick = t => { const b = banner.find(i => i.tag === t); return b ? imgUrls(b).src : t === 'hero' ? '/img/hero.webp' : '/img/hero-m.webp'; };
     if (!can(user, 'settings')) { delete S.bank; delete S.raast; }
-    return json({ ...S, _banner: { hero: pick('hero'), 'hero-m': pick('hero-m') }, _publish: !!env.GH_TOKEN });
+    const arts = (await DB.prepare("SELECT DISTINCT COALESCE(NULLIF(article, ''), quality) AS a FROM products ORDER BY a").all()).results.map(r => r.a).filter(Boolean);
+    return json({ ...S, _banner: { hero: pick('hero'), 'hero-m': pick('hero-m') }, _publish: !!env.GH_TOKEN, _articles: arts, _spec_fields: SPEC_FIELDS });
   }
   if (route === '/settings' && m === 'PUT') {
     const b = await body(req, 50000), S = await getSettings(env), changed = [];
-    const content = ['announcements', 'hero', 'collections'].some(k => b[k]), settings = ['hold_hours', 'low_stock', 'low_stock_m', 'shipping', 'raast', 'bank', 'whatsapp'].some(k => b[k] != null);
+    const content = ['announcements', 'hero', 'collections', 'specs'].some(k => b[k]), settings = ['hold_hours', 'low_stock', 'low_stock_m', 'shipping', 'raast', 'bank', 'whatsapp'].some(k => b[k] != null);
     if (content) need(user, 'content');
     if (settings) need(user, 'settings');
     if (b.announcements) { S.announcements = b.announcements.map(a => text(a, 90)).filter(Boolean).slice(0, 8); changed.push('announcements'); }
     if (b.hero) { S.hero = { ...S.hero, label: text(b.hero.label, 80), headline: text(b.hero.headline, 40), button: text(b.hero.button, 30), link: /^\/[a-z0-9\/-]*$/.test(b.hero.link) ? b.hero.link : S.hero.link, image_alt: text(b.hero.image_alt, 120) }; changed.push('homepage banner'); }
     if (b.collections) { for (const [k, v] of Object.entries(b.collections)) S.collections[text(k, 60)] = { ...S.collections[k], title: text(v.title, 80), intro: longText(v.intro, 400) }; changed.push('category pages'); }
+    if (b.specs) { S.specs = { ...S.specs, ...cleanSpecs(b.specs) }; changed.push('fabric specs'); }
     if (b.hold_hours != null) { S.hold_hours = int(b.hold_hours, 1, 240); changed.push('hold hours'); }
     if (b.low_stock != null) { S.low_stock = int(b.low_stock, 0, 1000); changed.push('low stock level'); }
     if (b.low_stock_m != null) { S.low_stock_m = int(b.low_stock_m, 0, 100000); changed.push('low metres level'); }
