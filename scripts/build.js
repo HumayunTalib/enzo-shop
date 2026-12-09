@@ -8,6 +8,8 @@ const readJson = f => {
   catch (e) { console.error(`data/${f} is not valid JSON: ${e.message}`); process.exit(1); }
 };
 const S = readJson('settings.json');
+// changes every build, so browsers never keep an old stylesheet or script after an update
+const V = (process.env.DATA_VERSION || '').slice(0, 8) + Date.now().toString(36);
 const products = readJson('products.json');
 // Material facts per article. Kept in the repo (the admin panel does not overwrite this file).
 // Specs come from the admin panel (Homepage & content > Fabric specs); data/specs.json is the first-run seed and offline fallback.
@@ -86,7 +88,7 @@ if (ACCOUNTS) {
   fs.writeFileSync(at('dist', 'acct', 'vendor', 'firebase-app.js'), sdk('firebase-app.js'));
   fs.writeFileSync(at('dist', 'acct', 'vendor', 'firebase-auth.js'), sdk('firebase-auth.js'));
   if (/gstatic\.com\/firebasejs/.test(fs.readFileSync(at('dist', 'acct', 'vendor', 'firebase-auth.js'), 'utf8'))) { console.error('Firebase SDK still imports from gstatic; check scripts/build.js.'); process.exit(1); }
-  for (const f of ['enzo-auth.js', 'account.js', 'studio.js']) fs.copyFileSync(at('src', f), at('dist', 'acct', f));
+  for (const f of ['enzo-auth.js', 'account.js', 'studio.js']) fs.writeFileSync(at('dist', 'acct', f), fs.readFileSync(at('src', f), 'utf8').replace(/from '\.\/(enzo-auth|studio)\.js'/g, `from './$1.js?v=${V}'`));
 }
 // pages that sign in may talk to Firebase Authentication; every other page keeps the strict policy
 const CSP_STRICT = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -175,9 +177,9 @@ ${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" co
 <meta name="theme-color" content="#0A0A0A">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/favicon-180.png"><link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>${preload}
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/styles.css?v=${V}">
 ${[org, ...schema].map(ld).join('\n')}
-<script src="/shop.js" defer></script>${head}
+<script src="/shop.js?v=${V}" defer></script>${head}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -255,7 +257,7 @@ ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a
 /* ---------- bag ---------- */
 page({
   url: '/bag/', index: false, title: 'Reserve your pieces', desc: 'Reserve your fabric and pay by Raast.',
-  ...(ACCOUNTS ? { csp: CSP_AUTH, head: authHead() + '\n<script type="module" src="/acct/enzo-auth.js"></script>' } : {}),
+  ...(ACCOUNTS ? { csp: CSP_AUTH, head: authHead() + `\n<script type="module" src="/acct/enzo-auth.js?v=${V}"></script>` } : {}),
   body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1><div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}" data-pay-by="${payBy}" data-bank="${esc(JSON.stringify(bankRows))}"><div data-bag></div>
 <form id="reserve" hidden novalidate><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>City<input name="city" autocomplete="address-level2" maxlength="60" required></label>
 <fieldset><legend>How will you get it?</legend><label><input type="radio" name="get" value="Delivery" checked> Delivery</label><label><input type="radio" name="get" value="Pickup"> Pickup in Lahore</label></fieldset>
@@ -278,7 +280,7 @@ page({ url: '/404.html', index: false, title: 'Page not found', desc: 'This page
 
 /* ---------- customer accounts and ENZO Bespoke ---------- */
 if (ACCOUNTS) {
-  const acctHead = authHead() + `\n<script type="application/json" id="m-config">${JSON.stringify({ units: MEASURE.units, methods: MEASURE.methods, fits: MEASURE.fits, fields: MEASURE.fields }).replace(/</g, '\\u003c')}</script>\n<script type="module" src="/acct/account.js"></script>`;
+  const acctHead = authHead() + `\n<script type="application/json" id="m-config">${JSON.stringify({ units: MEASURE.units, methods: MEASURE.methods, fits: MEASURE.fits, fields: MEASURE.fields }).replace(/</g, '\\u003c')}</script>\n<script type="module" src="/acct/account.js?v=${V}"></script>`;
   const acct = (url, pg, title, desc) => page({ url, index: false, title, desc, csp: CSP_AUTH, head: acctHead,
     body: `<div id="acct" data-page="${pg}" data-wa="${S.whatsapp}"><section class="wrap sec narrow"><p class="muted">Loading your account…</p></section></div><noscript><section class="wrap sec narrow"><p>Your ENZO account needs JavaScript. You can still <a href="https://wa.me/${S.whatsapp}">order on WhatsApp</a>.</p></section></noscript>` });
   acct('/account/', 'home', 'My account', 'Your ENZO orders, measurements and bespoke tailoring.');
