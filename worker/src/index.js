@@ -3,7 +3,7 @@
 import adminHtml from './admin/index.html';
 import adminJs from './admin/app.ui.js';
 import adminCss from './admin/app.ui.css';
-import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can } from './lib.js';
+import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES } from './lib.js';
 import { adminApi, PRINT_JS } from './admin.js';
 
 const ADMIN = '/secure-admin-portal';
@@ -32,11 +32,16 @@ async function publicApi(req, env, path) {
   const m = req.method;
   if (path === '/api/stock' && m === 'GET') {
     const list = await catalogue(env);
-    return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: p.status_sale === 'available' ? Math.min(p.stock, 20) : 0, max_m: p.price_per_m ? p.stock_m : 0, pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
+    return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: p.status_sale === 'available' ? Math.min(p.stock, MAX_PIECES) : 0, max_m: p.price_per_m ? p.stock_m : 0, pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
   }
   if (path === '/api/export' && m === 'GET') return json(await exportData(env));
   if (path === '/api/quote' && m === 'POST') {
-    const q = await quote(env, await body(req));
+    const b = await body(req);
+    // discount codes are checked here without placing an order, so limit guesses per connection
+    let limited = false;
+    if (text(b.code, 30) && await tooMany(env, req, 'code', 20, 60) === true) { b.code = ''; limited = true; }
+    const q = await quote(env, b);
+    if (limited) q.code_error = 'Too many code attempts. Try again in an hour.';
     delete q.settings;
     q.lines = q.lines.map(({ unit_cost, grade, article, category, ...l }) => l);   // costs stay private
     return json(q);
@@ -106,9 +111,10 @@ async function hit(req, env) {
   if (/bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|whatsapp/i.test(ua)) return new Response(null, { status: 204 });
   let b; try { b = await body(req, 1000); } catch { return new Response(null, { status: 204 }); }
   const path = text(b.p, 150).split(/[?#]/)[0];
-  if (!path.startsWith('/') || path.startsWith(ADMIN)) return new Response(null, { status: 204 });
+  // only real shop pages are counted, so made-up paths cannot fill the table
+  if (!/^\/(|bag\/|404\.html|(collections|products|pages)\/[a-z0-9-]{1,80}\/)$/.test(path)) return new Response(null, { status: 204 });
   let host = ''; try { host = b.r ? new URL(b.r).hostname.replace(/^www\./, '') : ''; } catch {}
-  const utm = text(b.s, 40).toLowerCase();
+  const utm = text(b.s, 40).toLowerCase().replace(/[^a-z0-9._-]/g, '');
   const pick = s => /google/.test(s) ? 'Google' : /bing/.test(s) ? 'Bing' : /instagram/.test(s) ? 'Instagram' : /facebook|^fb|\.fb\./.test(s) ? 'Facebook' : /whatsapp|wa\.me/.test(s) ? 'WhatsApp' : /tiktok/.test(s) ? 'TikTok' : /youtube/.test(s) ? 'YouTube' : '';
   const source = (utm && (pick(utm) || utm)) || (!host ? 'Direct' : host === 'shop.enzolhr.com' ? 'Inside the shop' : host === 'enzolhr.com' ? 'enzolhr.com' : pick(host) || host).slice(0, 40);
   const device = /ipad|tablet/i.test(ua) ? 'Tablet' : /mobi|android|iphone/i.test(ua) ? 'Phone' : 'Computer';
@@ -204,13 +210,26 @@ async function login(req, env) {
   return json({ ok: true }, 200, { 'set-cookie': sessionCookie(token, SESSION_HOURS * 3600) });
 }
 
+/* Headers GitHub Pages cannot send. Used only if the Worker route is widened to shop.enzolhr.com/*;
+   the pages' own CSP (in a meta tag) still applies, this adds what a meta tag cannot do. */
+const SHOP_HEADERS = {
+  'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()', 'content-security-policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+  'strict-transport-security': 'max-age=31536000'
+};
+function withShopHeaders(res) {
+  const r = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SHOP_HEADERS)) r.headers.set(k, v);
+  return r;
+}
+
 export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
     try {
       if (path === ADMIN || path.startsWith(ADMIN + '/')) return await adminRoute(req, env, path);
       if (path.startsWith('/api/')) return await publicApi(req, env, path);
-      return fetch(req); // not ours: let GitHub Pages answer
+      return withShopHeaders(await fetch(req)); // not ours: let GitHub Pages answer
     } catch (e) {
       if (e instanceof Bad) return json({ error: e.message }, e.status);
       console.error(e && e.stack || e);

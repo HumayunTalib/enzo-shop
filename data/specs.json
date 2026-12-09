@@ -1,0 +1,27 @@
+{
+  "_how": "Material facts for each article (all shades of an article share them). Shown in the spec list on each product page. A value that starts with [VERIFY is never shown to customers: the build lists it under 'Specs still to confirm'. Replace it with the checked fact, or delete the line. This file is not touched by the admin panel.",
+  "Ayrish": {
+    "fibre": "Polyester-viscose (PV) blend",
+    "blend": "90% polyester, 10% viscose",
+    "construction": "64 x 64 / 26s x 26s",
+    "process": "Dyed, normal finish",
+    "width": "54 inches or more",
+    "length": "4 m",
+    "weight": "[VERIFY: GSM, measured on a finished piece]",
+    "makes": "[VERIFY: what one 4 m piece makes, e.g. one shalwar kameez up to chest X in]",
+    "care": "[VERIFY: wash and iron instructions tested on this fabric]"
+  },
+  "Moses": {
+    "fibre": "Polyester-viscose (PV) blend",
+    "blend": "[VERIFY: polyester/viscose ratio]",
+    "yarn": "20/1, doubled",
+    "loom": "Shuttleless loom",
+    "made": "By ENZO, from yarn to finished fabric",
+    "width": "54 inches or more",
+    "length": "4 m",
+    "process": "[VERIFY: piece-dyed or yarn-dyed, and finish]",
+    "weight": "[VERIFY: GSM, measured on a finished piece]",
+    "makes": "[VERIFY: what one 4 m piece makes, e.g. one 2-piece suit or one shalwar kameez]",
+    "care": "[VERIFY: wash and iron instructions tested on this fabric]"
+  }
+}

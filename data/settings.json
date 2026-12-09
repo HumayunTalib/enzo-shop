@@ -18,22 +18,23 @@
   "collections": {
     "Shop all": {
       "title": "Shop All Men's Fabric",
-      "intro": "Men's unstitched fabric, sold by the whole piece. Pick a colour, reserve it on WhatsApp and pay once we confirm."
+      "intro": "Men's unstitched fabric, finished from our own greige and sold by the whole piece. Pick a colour, reserve it on WhatsApp and pay once we confirm."
     },
     "Ayrish": {
       "title": "Ayrish Unstitched Fabric for Men",
       "kind": "matte men's unstitched fabric for shalwar kameez",
-      "intro": "Matte men's fabric for shalwar kameez, in black and navy. Sold unstitched."
+      "intro": "Matte PV (90% polyester, 10% viscose) fabric for shalwar kameez, in black and navy. Sold unstitched, 4 m a piece."
     },
     "PV Blend": {
       "title": "PV Blend Unstitched Suiting for Men",
       "kind": "men's unstitched PV blend suiting fabric",
       "material": "Polyester-viscose blend",
-      "intro": "Polyester-viscose suiting with a crisp drape and easy care. Sold unstitched, by the whole piece."
+      "intro": "PV blend suiting made by ENZO from yarn to finish. Sold unstitched, 4 m a piece."
     }
   },
   "announcements": [
     "Ayrish is here, in black and navy",
+    "Finished from our own greige, sold direct",
     "Reserve online, pay by Raast",
     "One piece, one buyer",
     "Follow @enzoretail"
