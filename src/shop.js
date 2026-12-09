@@ -128,11 +128,28 @@
     $$('[data-live]').forEach(function (e) { e.hidden = !live; });
   }).catch(function () {});
 
-  /* announcements */
-  var msgs = $$('.announce p'), at = 0;
-  if (msgs.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(function () {
-    msgs[at].hidden = true; at = (at + 1) % msgs.length; msgs[at].hidden = false;
-  }, 4500);
+  /* transitions.dev: FAQ accordion */
+  $$('.t-acc-head').forEach(function (h) {
+    h.addEventListener('click', function () {
+      var a = h.parentNode, open = a.getAttribute('data-open') === 'true';
+      a.setAttribute('data-open', String(!open)); h.setAttribute('aria-expanded', String(!open));
+    });
+  });
+
+  /* transitions.dev: product card tilt (mouse only, so touch scrolling is untouched) */
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.card').forEach(function (c) {
+    var pic = c.querySelector('.pic'); if (!pic) return;
+    var g = document.createElement('span'); g.className = 't-tilt-glare'; pic.appendChild(g);
+    function reset() { c.classList.remove('is-hover'); pic.classList.remove('is-tilting'); pic.style.setProperty('--tilt-rx', '0deg'); pic.style.setProperty('--tilt-ry', '0deg'); }
+    c.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      var r = pic.getBoundingClientRect(), px = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), py = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      c.classList.add('is-hover'); pic.classList.add('is-tilting');
+      pic.style.setProperty('--tilt-ry', ((px - 0.5) * 10).toFixed(2) + 'deg'); pic.style.setProperty('--tilt-rx', ((0.5 - py) * 10).toFixed(2) + 'deg');
+      pic.style.setProperty('--tilt-gx', (px * 100).toFixed(1) + '%'); pic.style.setProperty('--tilt-gy', (py * 100).toFixed(1) + '%');
+    });
+    c.addEventListener('pointerleave', reset);
+  });
 
   /* reservation */
   if (form) {

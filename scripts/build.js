@@ -153,7 +153,7 @@ const faq = [
   ['How much fabric do I need?', 'Pieces are 4 metres unless the product page says otherwise. Whether that is enough depends on your size and the cut. Send us your measurements on WhatsApp before you pay.'],
   ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.']
 ];
-const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`;
+const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq.map(([q, a], i) => `<div class="t-acc" data-open="false"><button type="button" class="t-acc-head" aria-expanded="false" aria-controls="faq${i}">${q}<span class="t-acc-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 6.5L8 10.5L12 6.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span></button><div class="t-acc-panel" id="faq${i}" role="region"><div class="t-acc-panel-inner"><p>${a}</p></div></div></div>`).join('')}</section>`;
 const ld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
 
 const pages = [];
@@ -183,7 +183,7 @@ ${[org, ...schema].map(ld).join('\n')}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="announce" role="region" aria-label="Announcements">${S.announcements.map((a, i) => `<p${i ? ' hidden' : ''}>${esc(a)}</p>`).join('')}</div>
+<div class="announce" role="region" aria-label="Announcements"><p class="sr-only">${S.announcements.map(esc).join('. ')}</p><div class="mq" aria-hidden="true">${[0, 1].map(() => `<span class="mq-run">${S.announcements.map(a => `<span>${esc(a)}</span>`).join('')}</span>`).join('')}</div></div>
 <header class="top">
   <button type="button" class="ico" data-open="menu" aria-label="Open menu">${I.menu}</button>
   <a class="logo" href="/" aria-label="ENZO Textiles, shop home"><img src="/img/logo.webp" alt="ENZO Textiles" width="320" height="122"></a>
@@ -216,9 +216,8 @@ const heroD = safeImg(S.hero.image) || '/img/hero.webp', heroM = safeImg(S.hero.
 page({
   url: '/', title: "Men's Unstitched Fabric Online | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${money(Math.min(...products.map(p => p.price_pkr)))} a piece. Reserve on WhatsApp, pay by ${payBy}.`,
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
-  preload: `<link rel="preload" as="image" href="${heroM}" media="(max-width:899px)"><link rel="preload" as="image" href="${heroD}" media="(min-width:900px)">`,
-  body: `<section class="hero"><picture><source media="(min-width:900px)" srcset="${heroD}"><img src="${heroM}" alt="${esc(S.hero.image_alt)}" width="800" height="1000" fetchpriority="high"></picture>
-<div class="hero-t"><p>${esc(S.hero.label)}</p><h1>${esc(S.hero.headline)}</h1><a class="btn light" href="${esc(S.hero.link)}">${esc(S.hero.button)}</a></div></section>
+  preload: `<link rel="preload" as="image" href="/img/banner-m.webp" media="(max-width:699px)"><link rel="preload" as="image" href="/img/banner.webp" media="(min-width:700px)">`,
+  body: `<section class="banner"><a href="${esc(S.hero.link)}"><picture><source media="(min-width:700px)" srcset="/img/banner.webp" type="image/webp"><img src="/img/banner-m.webp" alt="Ayrish restock 15 December. Black and navy matte PV fabric for shalwar kameez." width="1920" height="1080" fetchpriority="high"></picture></a><h1 class="sr-only">${esc(S.hero.headline)}</h1></section>
 ${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a href="${q.url}">View all ${q.items.length}</a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
 <section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>${colours.length ? `<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="chips">${links(colours.map(c => [c.name, c.url]))}</ul></section>` : ''}${faqHtml}`
 });
