@@ -60,7 +60,7 @@ const payBy = bankRows.length ? 'Raast or bank transfer' : 'Raast';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const money = n => 'PKR ' + Number(n).toLocaleString('en-US');
-const label = { available: 'Available', reserved: 'Reserved', sold: 'Sold' };
+const label = { available: 'Available', reserved: 'Reserved', sold: 'Sold out' };
 const wa = t => `https://wa.me/${S.whatsapp}?text=${encodeURIComponent(t)}`;
 const insta = `https://instagram.com/${S.instagram}`;
 const out = (url, html) => {
@@ -208,7 +208,7 @@ ${body}
 </html>`);
 }
 
-const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' off'}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager })}${p.images[1] ? img(p.images[1], '', { cls: 'alt' }) : ''}<span class="badge" data-status="${p.slug}">${label[p.status]}</span></span><span class="t">${esc(p.title)}</span><span class="p" data-price="${p.slug}">${money(p.price_pkr)}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span></a></li>`;
+const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager })}${p.images[1] ? img(p.images[1], '', { cls: 'alt' }) : ''}<span class="badge" data-status="${p.slug}">${label[p.status]}</span></span><span class="t">${esc(p.title)}</span><span class="p" data-price="${p.slug}">${money(p.price_pkr)}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span></a></li>`;
 
 /* ---------- home ---------- */
 const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u : '';
@@ -243,7 +243,7 @@ products.forEach(p => {
     url, title: p.seo_title || `${p.title} Men's Unstitched Fabric`, desc: p.seo_desc || `${p.title}: ${about(p.quality).kind || p.quality + ' fabric'}. ${money(p.price_pkr)}. Reserve on WhatsApp and pay by ${payBy}.`, image: p.og, price: p.price_pkr, photos: p.images.map(i => S.site + i.src),
     schema: [crumbLd([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]]), { '@context': 'https://schema.org', '@type': 'Product', name: `${p.title} Men's Unstitched Fabric`, brand: { '@type': 'Brand', name: 'ENZO Textiles' }, ...(p.article ? { inProductGroupWithID: slugify(p.article) } : {}), ...(material ? { material } : {}), audience: { '@type': 'PeopleAudience', suggestedGender: 'male' }, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, itemCondition: 'https://schema.org/NewCondition', seller: { '@id': S.site + '/#store' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' }, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
     body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, i ? `${p.title}, folded piece` : `${p.title}, ${p.quality} fabric`, { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}${p.video ? video(p.video) : ''}</div>
-<div class="info">${crumbs([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]])}<h1 class="h big-h">${esc(p.title)}</h1><p class="price"><span data-price="${p.slug}">${money(p.price_pkr)}</span> <span class="badge in" data-status="${p.slug}">${label[p.status]}</span></p>
+<div class="info">${crumbs([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]])}<h1 class="h big-h">${esc(p.title)}</h1><p class="price"><span data-price="${p.slug}">${money(p.price_pkr)}</span> <span class="badge in${p.status === 'sold' ? ' so' : ''}" data-status="${p.slug}">${label[p.status]}</span></p>
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>

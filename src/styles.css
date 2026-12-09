@@ -54,6 +54,8 @@ body { background: #fff; line-height: 1.55; }
 .badge { position: absolute; left: 8px; top: 8px; background: #fff; color: theme('colors.ink'); font-size: 12px; font-weight: 600; padding: 3px 8px; }
 .badge.in { position: static; background: theme('colors.mist'); color: theme('colors.navy'); margin-left: 8px; vertical-align: middle; }
 .off .pic img { opacity: .5; }
+.sold .badge { left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; background: #0A0A0A; color: #fff; font-size: 15px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; padding: 10px 8px; border-top: 3px solid theme('colors.navy'); border-bottom: 3px solid theme('colors.navy'); }
+.badge.in.so { background: #0A0A0A; color: #fff; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
 
 .how { background: theme('colors.mist'); padding: 48px 0; }
 .how ol { display: grid; gap: 22px; margin-top: 20px; }

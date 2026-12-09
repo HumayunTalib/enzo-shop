@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = 'enzo_bag', data = null, live = false;
-  var LABEL = { available: 'Available', reserved: 'Reserved', sold: 'Sold' };
+  var LABEL = { available: 'Available', reserved: 'Reserved', sold: 'Sold out' };
   var JSONH = { 'content-type': 'application/json' };
   // The bag is a list of { s: slug, u: 'piece' or 'metre', q: quantity }. Older bags were a list of slugs.
   function bag(v) {
