@@ -1,6 +1,6 @@
 -- ENZO shop: one-time text update (Dec 2026). Safe to run more than once.
 -- Each line changes a value only while it still holds the old text, so anything edited in the admin panel is left alone.
--- Run by .github/workflows/deploy-worker.yml, or by hand:
+-- Applied 2026-12-09 in the D1 console. To run again by hand:
 --   npx wrangler d1 execute enzo-shop --remote --file=migrate-v3-copy.sql
 
 UPDATE products SET description = 'Matte PV fabric in ' || lower(colour) || ', sold unstitched as one 4 m piece.'

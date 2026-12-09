@@ -83,4 +83,6 @@ One set of specs per article (fibre, blend, construction, yarn, loom, dyeing & f
 
 ## Server updates
 
-`.github/workflows/deploy-worker.yml` deploys the server whenever `worker/` changes on `main`. Add two repository secrets once: `CLOUDFLARE_API_TOKEN` (Workers + D1 edit) and `CLOUDFLARE_ACCOUNT_ID`. Until then the job only prints a warning.
+Cloudflare deploys the server automatically on every push to `main` (Workers & Pages > enzo-shop > Settings > Builds, connected to this repo, path `/worker`, deploy command `npx wrangler deploy`). No tokens or GitHub secrets are needed.
+
+A one-off database change (like `migrate-v3-copy.sql`) is run by hand in Cloudflare > D1 > enzo-shop > Console. Type `/bookmark` first to save a restore point.
