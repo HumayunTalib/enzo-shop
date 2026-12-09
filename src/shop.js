@@ -25,7 +25,7 @@
     }).catch(function () { data = null; throw new Error('offline'); });
     return data;
   }
-  function count() { var n = bag().length; $$('[data-count]').forEach(function (e) { e.hidden = !n; e.textContent = n; }); }
+  function count() { var n = bag().length; $$('[data-count]').forEach(function (e) { var up = n > (+e.textContent || 0); e.hidden = !n; e.textContent = n; if (up) { e.classList.remove('is-pop'); void e.offsetWidth; e.classList.add('is-pop'); } }); }
   function qtyText(x) { return x.u === 'metre' ? x.q + ' m' : x.q > 1 ? x.q + ' pieces' : ''; }
 
   function drawBag() {
@@ -149,6 +149,20 @@
       pic.style.setProperty('--tilt-gx', (px * 100).toFixed(1) + '%'); pic.style.setProperty('--tilt-gy', (py * 100).toFixed(1) + '%');
     });
     c.addEventListener('pointerleave', reset);
+  });
+
+  /* transitions.dev: reveal headings and product cards as they scroll in */
+  if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-shown'); io.unobserve(e.target); } }); }, { rootMargin: '0px 0px -40px 0px' });
+    $$('main .h, main .card, main .faq .t-acc').forEach(function (el) {
+      var sib = el.parentNode ? [].indexOf.call(el.parentNode.children, el) : 0;
+      el.style.setProperty('--i', Math.min(sib, 6)); el.classList.add('t-rv'); io.observe(el);
+    });
+  }
+
+  /* transitions.dev: shake an error message when it appears */
+  $$('.err').forEach(function (e) {
+    new MutationObserver(function () { if (e.textContent.trim()) { e.classList.remove('is-shaking'); void e.offsetWidth; e.classList.add('is-shaking'); } }).observe(e, { childList: true, characterData: true, subtree: true });
   });
 
   /* reservation */

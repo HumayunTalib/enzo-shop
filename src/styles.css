@@ -108,7 +108,7 @@ dialog::backdrop { background: rgb(4 6 16 / .55); }
 .drawer { position: fixed; top: 0; bottom: 0; height: 100dvh; width: min(400px, 90vw); padding: 64px 20px 24px; overflow-y: auto; }
 .drawer.left { right: auto; left: 0; margin: 0; }
 .drawer.right { left: auto; right: 0; margin: 0; }
-.drawer[open] { animation: slide .22s ease-out; }
+.drawer[open] { animation: slide .35s cubic-bezier(0.22, 1, 0.36, 1); }
 .drawer.left { --from: -100%; } .drawer.right { --from: 100%; }
 @keyframes slide { from { transform: translateX(var(--from)); } }
 .x { position: absolute; top: 8px; right: 8px; }
@@ -384,3 +384,16 @@ input[readonly] { background: theme('colors.mist'); }
   background: radial-gradient(circle 95px at var(--tilt-gx, 50%) var(--tilt-gy, 50%), rgba(255,255,255,.48), rgba(255,255,255,.06) 52%, rgba(255,255,255,0) 84%), radial-gradient(circle 200px at var(--tilt-gx, 50%) var(--tilt-gy, 50%), rgba(255,255,255,.22), rgba(255,255,255,.04) 58%, rgba(255,255,255,0) 78%); }
 .card.is-hover .t-tilt-glare { opacity: var(--tilt-glare-opacity); }
 @media (prefers-reduced-motion: reduce) { .t-acc-panel, .t-acc-panel-inner, .t-acc-chevron { transition: none !important; } .card .pic { transform: none !important; transition: none !important; } }
+
+/* transitions.dev (free): texts reveal on scroll, banner reveal, badge pop, error shake */
+:root { --stagger-dur: 500ms; --stagger-distance: 12px; --stagger-stagger: 40ms; --stagger-blur: 3px; --stagger-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --badge-pop-dur: 500ms; --badge-blur: 2px; --shake-distance: 6px; --shake-overshoot: 4px; --shake-dur-a: 80ms; --shake-dur-b: 60ms; --shake-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+.t-rv { opacity: 0; transform: translateY(var(--stagger-distance)); filter: blur(var(--stagger-blur)); transition: opacity var(--stagger-dur) var(--stagger-ease), transform var(--stagger-dur) var(--stagger-ease), filter var(--stagger-dur) var(--stagger-ease); transition-delay: calc(var(--stagger-stagger) * var(--i, 0)); }
+.t-rv.is-shown { opacity: 1; transform: none; filter: none; }
+.banner img { animation: t-banner-in 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes t-banner-in { from { opacity: 0; filter: blur(6px); transform: scale(1.015); } }
+.count.is-pop { animation: t-badge-pop var(--badge-pop-dur) cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes t-badge-pop { 0% { transform: scale(0); filter: blur(var(--badge-blur)); opacity: 0; } 100% { transform: scale(1); filter: none; opacity: 1; } }
+.is-shaking { animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2) linear; }
+@keyframes t-input-shake { 0% { transform: translateX(0); animation-timing-function: var(--shake-ease); } 28.57% { transform: translateX(var(--shake-distance)); animation-timing-function: var(--shake-ease); } 57.14% { transform: translateX(calc(var(--shake-distance) * -1)); animation-timing-function: var(--shake-ease); } 78.57% { transform: translateX(var(--shake-overshoot)); } 100% { transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .t-rv { opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important; } .banner img, .count.is-pop, .is-shaking { animation: none !important; } }
