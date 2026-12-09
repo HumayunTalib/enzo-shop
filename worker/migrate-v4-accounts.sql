@@ -205,7 +205,7 @@ CREATE INDEX IF NOT EXISTS orders_account ON orders(account_id);
 ALTER TABLE stock_moves ADD COLUMN tailoring_id INTEGER;
 
 /* ---------- settings: bespoke prices and membership (edited in ENZO HQ) ---------- */
-INSERT OR IGNORE INTO settings (key, value) VALUES ('bespoke', json('{"enabled":true,"standard_price":2500,"designer_price":3200,"standard_includes":["Custom stitching","Standard collar","Standard sleeves","Your own measurements","Your fitting preferences"],"designer_includes":["Custom stitching","Designer collar of your choice","Designer sleeve of your choice","Your own measurements","Your fitting preferences","Premium finishing"],"max_suits":10}'));
+INSERT OR IGNORE INTO settings (key, value) VALUES ('bespoke', json('{"enabled":true,"standard_price":2500,"designer_price":3200,"standard_includes":["Custom stitching","Standard collar","Standard sleeves","Your own measurements","Your fitting preferences"],"designer_includes":["Custom stitching","Designer collar of your choice","Designer sleeve of your choice","Your own measurements","Your fitting preferences"],"max_suits":10}'));
 INSERT OR IGNORE INTO settings (key, value) VALUES ('membership', json('{"enabled":false,"tiers":[],"points_per_100_pkr":0}'));
 
 INSERT INTO audit (user, action, detail) VALUES ('system', 'Database upgraded to version 4', 'Customer accounts, ENZO Bespoke, new staff roles');
