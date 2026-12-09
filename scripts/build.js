@@ -124,13 +124,12 @@ const crumbs = list => `<nav class="muted crumbs" aria-label="Breadcrumb">${list
 const faq = [
   ['Is the fabric stitched?', 'No. You receive unstitched fabric, ready for your tailor.'],
   ['What is the fabric made of?', 'Each product page lists the fibre, finish and code we have checked. If a detail you need is not listed, ask us on WhatsApp before you pay and we will check it on the piece.'],
-  ['What does the construction mean?', 'For example, 64 x 64 / 26s x 26s means 64 warp and 64 weft threads per inch, woven from 26s count yarn. It is the same for every lot of that article.'],
-  ['Will a repeat purchase match?', 'Every shade of an article is made to the same construction and finish. Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
+  ['What does the construction mean?', 'For example, 64 x 64 / 26s x 26s means 64 warp and 64 weft threads per inch, woven from 26s count yarn.'],
+  ['Will a second piece match?', 'Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
-  ['How much fabric do I need?', 'Pieces are 4 metres unless the product page says otherwise. Whether that is enough depends on your size and the cut. Use our <a href="https://enzolhr.com/journal/shalwar-kameez-fabric-quantity.html">fabric quantity guide</a>, then ask us for the piece length.'],
-  ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.'],
-  ['Buying in bulk?', 'This shop sells finished pieces only. For greige or finished fabric by the metre in bulk, go to <a href="https://enzolhr.com/">enzolhr.com</a>.']
+  ['How much fabric do I need?', 'Pieces are 4 metres unless the product page says otherwise. Whether that is enough depends on your size and the cut. Send us your measurements on WhatsApp before you pay.'],
+  ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.']
 ];
 const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`;
 const ld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
@@ -178,7 +177,7 @@ ${body}
     <nav aria-label="Company"><h2>Company</h2><ul>${links(company)}</ul></nav>
     <div><h2>Talk to us</h2><ul><li><a href="${insta}" rel="noopener" target="_blank">@${S.instagram}</a></li><li><a href="https://wa.me/${S.whatsapp}" rel="noopener" target="_blank">WhatsApp ${S.phone_display}</a></li></ul></div>
   </div>
-  <p class="wrap copy">© ${new Date().getFullYear()} ENZO Textiles</p>
+  <p class="wrap copy">© ${new Date().getFullYear()} ENZO Textiles · Trade & bulk fabric: <a href="https://enzolhr.com/">enzolhr.com</a></p>
 </footer>
 <dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(menu)}</ul><ul>${links(company)}</ul></dialog>
 <dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Colour or quality" autocomplete="off"><ul class="chips">${links([['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url])])}</ul><div id="results" aria-live="polite"></div></div></dialog>
@@ -247,7 +246,7 @@ page({
 
 /* ---------- info pages ---------- */
 const text = (slug, title, desc, html) => page({ url: `/pages/${slug}/`, title, desc, body: `<article class="wrap sec narrow prose"><h1 class="h big-h">${title}</h1>\n${html}</article>` });
-text('about', 'About', "The retail shop of ENZO Textiles, Lahore: men's unstitched fabric finished from our own greige and sold direct, by the whole piece.", '<p>This is the retail shop of ENZO Textiles, part of Humayun Ibrahim Textile, a textile business in Lahore since 1996.</p><p>The pieces here are finished from greige fabric we supply ourselves and sold to you direct, with no wholesaler or retailer in between. That is where the price comes from.</p><p>Every shade of an article is made to the same construction and finish. Each product page lists only what we have checked. If a detail is not listed, ask us and we will check it on the piece.</p><p>Each piece is sold whole, to one buyer.</p><p>Buying in bulk? Greige and finished fabric by the metre are on <a href="https://enzolhr.com/">enzolhr.com</a>.</p>');
+text('about', 'About', "The retail shop of ENZO Textiles, Lahore: men's unstitched fabric finished from our own greige and sold direct, by the whole piece.", '<p>This is the retail shop of ENZO Textiles, part of Humayun Ibrahim Textile, a textile business in Lahore since 1996.</p><p>The pieces here are finished from greige fabric we supply ourselves and sold to you direct, with no wholesaler or retailer in between.</p><p>Each product page lists only what we have checked. If a detail is not listed, ask us and we will check it on the piece.</p><p>Each piece is sold whole, to one buyer.</p>');
 text('payment-delivery', 'Payment & delivery', 'How to pay by Raast and receive your fabric.', `<h2>Payment</h2><p>We accept payment by ${payBy} only. Send your reservation on WhatsApp and wait for us to confirm the piece. Then transfer the full amount and send us the screenshot.</p>${bankRows.length ? `<ul class="bank">${bankRows.map(([a, b]) => `<li>${a}: <b>${esc(b)}</b></li>`).join('')}</ul>` : ''}<p>We hold a confirmed piece for ${S.hold_hours} hours. If it is not paid for by then, it goes back on sale.</p><h2>Delivery and pickup</h2><p>We arrange delivery or pickup in Lahore after your payment is confirmed. The delivery charge is shown when you reserve, or agreed with you on WhatsApp before dispatch.</p>`);
 text('returns', 'Returns', 'What to do if there is a problem with your fabric.', '<p>If your piece is damaged or is not the one you reserved, send us photos on WhatsApp before you cut, wash or stitch it. We will agree a replacement or refund with you.</p><p>Not sure about a colour? Ask us for more photos before you pay.</p>');
 text('privacy', 'Privacy', 'What this shop does with your details.', '<p>Your bag is saved on your own device. When you reserve, your name, phone, city and address are saved with your order so we can handle it, and are put into a WhatsApp message for you to send. Messages from the contact form are saved the same way.</p><p>We count page visits for this shop only: the page, the site you came from, your country and the type of device. We store no cookies and no addresses for this, and nothing that identifies you.</p><p>This site uses no advertising or tracking cookies.</p>');
