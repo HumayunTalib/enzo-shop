@@ -69,9 +69,9 @@ ENZO HQ (/secure-admin-portal) ── staff cookie ──►  hq.js (permission 
 | Existing storefront test (`npm test`): 60 links, guest reservation, sold piece removed, no page errors | **pass** |
 | **Real Firebase** (project `enzo-shop-c4fee`): sign-up from the owner's browser returned UID `HyE8EDps7lgkr25r9z9PRkCYPb92` and a Google-signed RS256 token; the Worker code accepted it, created ENZO-000005 in a local D1 copy, refused the same token with an edited user id (401) and requests without a token (401). Test user then deleted from Firebase (HTTP 200) | **pass** |
 
-Not yet verified **on the live site** (needs go-live, section 6): the full flow on shop.enzolhr.com, Google sign-in popup on the real domain, password reset email delivery.
+**Live, 10 Dec 2026 00:20 PKT:** registration on shop.enzolhr.com (Firebase) → ENZO-000001 → complete measurement profile → designer order (PKR 3,200 + 3,569 = 6,769) → stored and alerted in ENZO HQ; unsigned/forged token refused on the live server (401). Test account, order, alerts and Firebase user then deleted; customer counter reset so the first real customer is ENZO-000001. Not yet tried live: Google sign-in popup and delivery of the password-reset email.
 
-## 6. Go-live (order matters)
+## 6. Go-live (done 10 Dec 2026; D1 restore bookmark before the upgrade: `00000045-00000002-0000513c-cf7fdda855ec3561f58ddee38c75c7e8`)
 
 1. **Back up D1**: Cloudflare → D1 → enzo-shop → Console, type `/bookmark` (restore point).
 2. **Run the migration**: paste `worker/migrate-v4-accounts.sql` into the D1 console and run. Check: `SELECT value FROM meta WHERE key='schema_version'` → `4`.
