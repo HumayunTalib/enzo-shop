@@ -2,7 +2,7 @@
    Part of the existing admin at /secure-admin-portal. Every route checks the staff member's
    permission on the server, and every change is written to the audit log in the same transaction. */
 import { Bad, json, text, longText, int, body, csv, esc, money, auditStmt, need, can, getSettings } from './lib.js';
-import { CATEGORIES, T_STATUS, FIELDS, designs, bespokeSettings, cleanMeasurements } from './account.js';
+import { CATEGORIES, T_STATUS, FIELDS, designs, bespokeSettings, cleanMeasurements, checkoutSettings } from './account.js';
 import { saveImage } from './admin.js';
 import M from '../../data/measurements.json';
 
@@ -311,6 +311,15 @@ export async function hqApi(req, env, route, m, user) {
       await DB.batch([DB.prepare('UPDATE tailoring_designs SET name = ?, description = ?, sort = ?, active = ? WHERE id = ?').bind(text(b.name, 60) || d.name, text(b.description, 200), int(b.sort ?? d.sort, 0, 999), active, d.id), A('Changed tailoring design', 'design', d.id, `${d.name}${active !== d.active ? (active ? ', shown' : ', hidden') : ''}`)]);
       return json({ ok: true });
     }
+  }
+
+  /* ================= reservations: account required ================= */
+  if (route === '/checkout-config' && m === 'GET') { if (!can(user, 'settings') && !can(user, 'orders')) throw new Bad(403, 'Your role does not allow this.'); return json({ settings: await checkoutSettings(env), can: can(user, 'settings') }); }
+  if (route === '/checkout-config' && m === 'PUT') {
+    need(user, 'settings');
+    const b = await body(req), old = await checkoutSettings(env), S = { require_account: !!b.require_account, require_verified: !!b.require_account && !!b.require_verified };
+    await DB.batch([DB.prepare("INSERT INTO settings (key, value) VALUES ('checkout', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(S)), A('Changed reservation rules', 'settings', 'checkout', `account required ${old.require_account} → ${S.require_account}, confirmed email ${old.require_verified} → ${S.require_verified}`)]);
+    return json({ ok: true });
   }
 
   /* ================= membership foundation ================= */

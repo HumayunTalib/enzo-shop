@@ -88,7 +88,7 @@ if (ACCOUNTS) {
   fs.writeFileSync(at('dist', 'acct', 'vendor', 'firebase-app.js'), sdk('firebase-app.js'));
   fs.writeFileSync(at('dist', 'acct', 'vendor', 'firebase-auth.js'), sdk('firebase-auth.js'));
   if (/gstatic\.com\/firebasejs/.test(fs.readFileSync(at('dist', 'acct', 'vendor', 'firebase-auth.js'), 'utf8'))) { console.error('Firebase SDK still imports from gstatic; check scripts/build.js.'); process.exit(1); }
-  for (const f of ['enzo-auth.js', 'account.js', 'studio.js']) fs.writeFileSync(at('dist', 'acct', f), fs.readFileSync(at('src', f), 'utf8').replace(/from '\.\/(enzo-auth|studio)\.js'/g, `from './$1.js?v=${V}'`));
+  for (const f of ['enzo-auth.js', 'account.js', 'studio.js', 'reserve.js']) fs.writeFileSync(at('dist', 'acct', f), fs.readFileSync(at('src', f), 'utf8').replace(/from '\.\/(enzo-auth|studio)\.js'/g, `from './$1.js?v=${V}'`));
 }
 // pages that sign in may talk to Firebase Authentication; every other page keeps the strict policy
 const CSP_STRICT = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'";
@@ -257,8 +257,8 @@ ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a
 /* ---------- bag ---------- */
 page({
   url: '/bag/', index: false, title: 'Reserve your pieces', desc: 'Reserve your fabric and pay by Raast.',
-  ...(ACCOUNTS ? { csp: CSP_AUTH, head: authHead() + `\n<script type="module" src="/acct/enzo-auth.js?v=${V}"></script>` } : {}),
-  body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1><div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}" data-pay-by="${payBy}" data-bank="${esc(JSON.stringify(bankRows))}"><div data-bag></div>
+  ...(ACCOUNTS ? { csp: CSP_AUTH, head: authHead() + `\n<script type="module" src="/acct/reserve.js?v=${V}"></script>` } : {}),
+  body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1>${ACCOUNTS ? '<p class="note">Reserving needs a free ENZO account with a confirmed email. It takes one minute, and your reservation then shows in My account.</p>' : ''}<div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}" data-pay-by="${payBy}" data-bank="${esc(JSON.stringify(bankRows))}"><div data-bag></div>
 <form id="reserve" hidden novalidate><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>City<input name="city" autocomplete="address-level2" maxlength="60" required></label>
 <fieldset><legend>How will you get it?</legend><label><input type="radio" name="get" value="Delivery" checked> Delivery</label><label><input type="radio" name="get" value="Pickup"> Pickup in Lahore</label></fieldset>
 <label data-address>Delivery address <span class="muted">(optional)</span><textarea name="address" autocomplete="street-address" maxlength="400" rows="2"></textarea></label>

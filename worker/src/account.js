@@ -329,13 +329,22 @@ async function placeBespoke(req, env, me, tok, ip) {
   return json({ ref, total: q.total, tailoring_total: q.tailoring, fabric_total: q.fabric, suits: q.suits, package: q.pkg });
 }
 
-// Used by checkout: the signed-in customer's account id, or null. Never fails the order.
-export async function accountIdFor(req, env) {
+/* ---------- reservations need an account (settings key "checkout", edited in Delivery & payment) ---------- */
+export async function checkoutSettings(env) {
+  try { const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'checkout'").first(); const c = r ? JSON.parse(r.value) : {}; return { require_account: c.require_account !== false, require_verified: c.require_verified !== false }; }
+  catch { return { require_account: false, require_verified: false }; }   // before the v4 database change
+}
+// Who is placing this order: { id, verified, phone } for a signed-in active account, or a reason it is missing.
+export async function orderAccount(req, env) {
   const h = req.headers.get('authorization') || '';
-  if (!h.startsWith('Bearer ') || !env.FIREBASE_PROJECT_ID) return null;
+  if (!h.startsWith('Bearer ') || !env.FIREBASE_PROJECT_ID) return { reason: 'account' };
   try {
     const t = await verifyIdToken(h.slice(7), env, req.url);
-    const a = await env.DB.prepare("SELECT id FROM accounts WHERE uid = ? AND status = 'active'").bind(t.uid).first();
-    return a ? a.id : null;
-  } catch { return null; }
+    const a = await env.DB.prepare('SELECT id, status, phone, tokens_valid_after FROM accounts WHERE uid = ?').bind(t.uid).first();
+    if (!a) return { reason: 'account' };
+    if (a.status !== 'active') return { reason: 'suspended' };
+    if (a.tokens_valid_after && t.auth_time * 1000 < Date.parse(a.tokens_valid_after.replace(' ', 'T') + 'Z')) return { reason: 'account' };
+    return { id: a.id, verified: t.email_verified, phone: a.phone };
+  } catch { return { reason: 'account' }; }
 }
+export const accountIdFor = async (req, env) => (await orderAccount(req, env)).id || null;

@@ -180,6 +180,56 @@ const M = JSON.parse(fs.readFileSync('data/measurements.json', 'utf8'));
   await ap.goto(BASE + '/secure-admin-portal/#/tailoring'); await ap.waitForSelector('#tcf'); await ap.screenshot({ path: OUT + '/16-hq-tailoring.png', fullPage: true });
   ok(true, 'tailoring, security, system and membership screens open');
 
+  console.log('\nReserving needs an account (bag page)');
+  const bctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const bp = await bctx.newPage();
+  bp.on('pageerror', e => errors.push('bag: ' + e));
+  bp.on('popup', pop => pop.close().catch(() => {}));   // the WhatsApp window
+  const bemail = `bag-${Date.now()}@example.com`;
+  await bp.goto(BASE + '/products/ayrish-navy/');
+  await bp.click('[data-add]'); await bp.waitForSelector('#bag .line');
+  await bp.click('[data-bag-go]'); await bp.waitForSelector('#reserve:not([hidden])');
+  await bp.waitForSelector('.acct-in');
+  ok(true, 'signed-out visitor sees "Your ENZO account" in the reservation form');
+  await bp.fill('[name=name]', 'Bilal Bag'); await bp.fill('[name=phone]', '03211234567'); await bp.fill('[name=city]', 'Lahore');
+  await bp.click('#reserve button[type=submit]');
+  ok(await bp.waitForFunction(() => /email/i.test(document.querySelector('#reserve .err').textContent), null, { timeout: 10000 }).then(() => true, () => false), 'reserving without an email asks for one');
+  await bp.fill('[name=email]', bemail); await bp.fill('[name=password]', 'enzo-bag-1234');
+  await bp.click('#reserve button[type=submit]');
+  await bp.waitForSelector('.gate .verify', { timeout: 20000 });
+  ok(/Confirm your email/.test(await bp.textContent('.gate')), 'account created from the form; asked to confirm the email before reserving');
+  await bp.screenshot({ path: OUT + '/17-bag-verify.png', fullPage: true });
+  // open the confirmation link the "email" contains (Firebase Auth emulator keeps it)
+  const codes = await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/enzo-shop-c4fee/oobCodes')).json();
+  const link = codes.oobCodes.filter(c => c.email === bemail && c.requestType === 'VERIFY_EMAIL').pop();
+  ok(!!link, 'confirmation email was sent to ' + bemail);
+  await fetch(link.oobLink);
+  await bp.waitForFunction(() => /Email confirmed/.test(document.querySelector('#reserve .err').textContent), null, { timeout: 20000 });
+  ok(true, 'page notices the confirmed email by itself');
+  await bp.click('#reserve button[type=submit]');
+  await bp.waitForSelector('#wa-send', { timeout: 20000 });
+  const bref = (await bp.textContent('.ref')).trim();
+  ok(/^ENZO-\d{6}-/.test(bref), 'reservation placed after confirming: ' + bref);
+  await bp.screenshot({ path: OUT + '/18-bag-done.png', fullPage: true });
+  await bp.goto(BASE + '/account/#orders');
+  await bp.waitForSelector('.ord');
+  ok((await bp.textContent('.acct-main')).includes(bref), 'the reservation shows in My account > My orders');
+  // returning customer, signed out: same email + password signs in and reserves straight away
+  await bp.goto(BASE + '/account/settings/'); await bp.waitForSelector('[data-out2]'); await bp.click('[data-out2]'); await bp.waitForURL(BASE + '/');
+  await bp.goto(BASE + '/products/ayrish-black/');
+  await bp.click('[data-add]'); await bp.waitForSelector('#bag .line');
+  await bp.click('[data-bag-go]'); await bp.waitForSelector('.acct-in');
+  await bp.fill('[name=name]', 'Bilal Bag'); await bp.fill('[name=phone]', '03211234567'); await bp.fill('[name=city]', 'Lahore');
+  await bp.fill('[name=email]', bemail); await bp.fill('[name=password]', 'wrong-pass-999');
+  await bp.click('#reserve button[type=submit]');
+  await bp.waitForFunction(() => /does not match/.test(document.querySelector('#reserve .err').textContent), null, { timeout: 20000 });
+  ok(true, 'existing email with the wrong password: clear message, nothing reserved');
+  await bp.fill('[name=password]', 'enzo-bag-1234');
+  await bp.click('#reserve button[type=submit]');
+  await bp.waitForSelector('#wa-send', { timeout: 20000 });
+  ok(true, 'existing customer signs in from the form and reserves');
+  await bctx.close();
+
   const real = errors.filter(e => !/Failed to load resource.*(404|401|400)/.test(e));   // 400 = the deliberate wrong-password attempt
   ok(!real.length, 'no page errors or blocked scripts (CSP)', real.join(' | '));
   await browser.close();

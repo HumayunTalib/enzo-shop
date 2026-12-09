@@ -238,15 +238,29 @@ ok(!(await call(null, 'GET', '/bespoke/catalogue')).d.designs.some(d => d.id ===
 
 console.log('\nShop checkout links signed-in orders');
 const orderBody = { name: 'Test ' + RUN, phone: '03126418414', city: 'Lahore', method: 'pickup', items: [{ slug: 'ayrish-navy', qty: 1 }] };
-sql("UPDATE products SET stock = 3 WHERE slug = 'ayrish-navy'");
+sql("UPDATE products SET stock = 6 WHERE slug = 'ayrish-navy'");
 r = await fetch(ORIGIN + '/api/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + T1n }, body: JSON.stringify(orderBody) });
 const ord = await r.json();
 ok(r.status === 200 && sql(`SELECT account_id FROM orders WHERE ref = '${ord.ref}'`)[0].account_id === AID, 'order placed while signed in is linked to the account', ord);
 r = await fetch(ORIGIN + '/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(orderBody) });
-const g = await r.json();
-ok(r.status === 200 && sql(`SELECT account_id FROM orders WHERE ref = '${g.ref}'`)[0].account_id === null, 'guest checkout still works and stays unlinked');
+let g = await r.json();
+ok(r.status === 401 && g.need === 'account', 'reserving without an account is refused (sign in or register)', g);
+const U3 = 'uid-c-' + RUN, T3u = token(U3, { verified: false });
+await call(T3u, 'POST', '/register', { name: 'Test Unverified ' + RUN, phone: '03009998877', city: 'Lahore' });
+r = await fetch(ORIGIN + '/api/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + T3u }, body: JSON.stringify(orderBody) });
+g = await r.json();
+ok(r.status === 403 && g.need === 'verify', 'account with an unconfirmed email cannot reserve yet', g);
+r = await fetch(ORIGIN + '/api/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token(U3, { verified: true, auth_time: now() + 2 }) }, body: JSON.stringify(orderBody) });
+ok(r.status === 200, 'same account reserves once its email is confirmed', await r.json());
+ok((await Cm.put('/checkout-config', { require_account: false })).status === 403, 'Customer Manager cannot change who may reserve');
+ok((await O.put('/checkout-config', { require_account: false, require_verified: false })).status === 200, 'owner can switch the account rule off');
+r = await fetch(ORIGIN + '/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(orderBody) });
+g = await r.json();
+ok(r.status === 200 && sql(`SELECT account_id FROM orders WHERE ref = '${g.ref}'`)[0].account_id === null, 'with the rule off, guest reservations work again, unlinked');
+ok((await O.put('/checkout-config', { require_account: true, require_verified: true })).status === 200 && sql("SELECT COUNT(*) AS n FROM audit WHERE action = 'Changed reservation rules'")[0].n >= 2, 'rule switched back on; both changes in the audit log');
 r = await fetch(ORIGIN + '/api/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + T2 }, body: JSON.stringify(orderBody) });
 const gb = await r.json();
+ok(r.status === 200, 'customer B (confirmed) reserves', gb);
 ok((await call(T1n, 'GET', '/overview')).d.orders.every(o => o.ref !== gb.ref), 'customer A never sees customer B\'s shop orders, even with the same phone number');
 
 console.log('\nDashboard, system and security');

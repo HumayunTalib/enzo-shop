@@ -148,19 +148,21 @@
         if (!b) { btn.disabled = false; err.textContent = 'We could not check the stock. Check your connection and try again.'; return; }
         if (b.gone || !b.items.length) { btn.disabled = false; return; }
         if (!live) { btn.disabled = false; return done(b, null); }
-        // signed in? send the sign-in token so the order shows in My account (never blocks a guest order)
-        var withAuth = window.enzoAuth ? Promise.race([window.enzoAuth.token(), new Promise(function (ok) { setTimeout(ok, 2500); })]).catch(function () { return null; }) : Promise.resolve(null);
-        withAuth.then(function (t) {
+        // reservations need a signed-in ENZO account with a confirmed email; /acct/reserve.js creates or signs in the account
+        var gate = window.enzoReserve ? window.enzoReserve.ensure().catch(function () { return null; }) : Promise.resolve(undefined);
+        gate.then(function (t) {
+          if (window.enzoReserve && !t) { btn.disabled = false; return; }   // the account step shows what to do next
           var h = { 'content-type': 'application/json' }; if (t) h.authorization = 'Bearer ' + t;
-          return fetch('/api/orders', { method: 'POST', headers: h, body: JSON.stringify(orderBody()) });
-        }).then(function (r) {
-          return r.json().then(function (d) { return { r: r, d: d }; });
-        }).then(function (x) {
-          btn.disabled = false;
-          if (x.r.ok) return done(b, x.d);
-          if (x.r.status === 409) { data = null; drawBag(); }
-          if (x.r.status >= 500) return done(b, null);
-          err.textContent = x.d.error || 'Something went wrong. Try again.';
+          return fetch('/api/orders', { method: 'POST', headers: h, body: JSON.stringify(orderBody()) }).then(function (r) {
+            return r.json().then(function (d) { return { r: r, d: d }; });
+          }).then(function (x) {
+            btn.disabled = false;
+            if (x.r.ok) return done(b, x.d);
+            if (x.r.status === 409) { data = null; drawBag(); }
+            if (x.r.status >= 500) return done(b, null);
+            if (x.d.need === 'account') { err.innerHTML = esc(x.d.error) + ' <a href="/account/register/?next=%2Fbag%2F">Create an account</a> or <a href="/account/login/?next=%2Fbag%2F">sign in</a>.'; return; }
+            err.textContent = x.d.error || 'Something went wrong. Try again.';
+          });
         }).catch(function () { btn.disabled = false; done(b, null); });   // server down: reserve on WhatsApp as before
       });
 

@@ -60,6 +60,21 @@ window.ENZO_HQ.push(function (H) {
     });
   };
 
+  /* ================= Delivery & payment: reservation rules ================= */
+  var delivery = pages.delivery;
+  if (delivery) pages.delivery = function (arg, q) {
+    return delivery(arg, q).then(function () {
+      return api('/checkout-config').then(function (d) {
+        var S = d.settings, dis = d.can ? '' : ' disabled';
+        view.insertAdjacentHTML('beforeend', '<form class="card" id="ckf"><h3>Who can reserve</h3>' +
+          '<label class="check"><input type="checkbox" name="require_account"' + (S.require_account ? ' checked' : '') + dis + '> Customers must sign in or create an ENZO account to reserve</label>' +
+          '<label class="check"><input type="checkbox" name="require_verified"' + (S.require_verified ? ' checked' : '') + dis + '> …and confirm their email first (Google sign-ins are already confirmed)</label>' +
+          '<p class="muted small">Account and email are checked on the server. If the shop server is down, customers can still reserve on WhatsApp.</p><p class="err" role="alert"></p>' + (d.can ? '<button>Save</button>' : '') + '</form>');
+        if (d.can) bind($('#ckf'), function (v) { return api('/checkout-config', { method: 'PUT', body: { require_account: !!v.require_account, require_verified: !!v.require_verified } }); }, function () { toast('Saved.'); });
+      }).catch(function () {});
+    });
+  };
+
   /* ================= CUSTOMER ACCOUNTS ================= */
   pages.accounts = function (arg, q) {
     if (arg) return accountPage(Number(arg));

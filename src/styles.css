@@ -346,3 +346,11 @@ input[readonly] { background: theme('colors.mist'); }
   .bsp-steps { grid-template-columns: repeat(4, 1fr); }
 }
 .acct-main p a:not(.btn), .auth .note a { color: theme('colors.navy'); text-decoration: underline; text-underline-offset: 3px; }
+/* bag page: account step before reserving */
+.gate { margin: 4px 0 18px; }
+.gate .who { font-size: 15px; background: theme('colors.mist'); padding: 10px 12px; }
+.gate .verify { margin-top: 10px; border-left: 3px solid theme('colors.navy'); background: theme('colors.mist'); padding: 10px 12px; font-size: 15px; }
+.acct-in { border: 1px solid theme('colors.line'); padding: 14px 14px 4px; margin: 0 0 16px; }
+.acct-in legend { padding: 0 6px; }
+.acct-in .btn.ghost { margin: 0 0 6px; }
+.err a { text-decoration: underline; }

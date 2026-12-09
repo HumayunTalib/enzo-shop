@@ -17,6 +17,10 @@ let pass = 0, failed = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ok   ' + name); } else { failed++; console.log('  FAIL ' + name + (extra !== undefined ? '  → ' + JSON.stringify(extra).slice(0, 300) : '')); } };
 const sql = q => JSON.parse(execSync(`npx wrangler d1 execute enzo-shop --local --json --command "${q.replace(/"/g, '\\"')}"`, { cwd: new URL('.', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'], shell: true }).toString())[0].results;
 const clearLimits = () => sql('DELETE FROM limits');
+// these tests check stock and order handling, so reservations are allowed without an account here
+// (the account rule itself is tested in test-accounts.mjs)
+sql(`INSERT INTO settings (key, value) VALUES ('checkout', '{"require_account":false,"require_verified":false}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+process.on('exit', () => { try { sql("DELETE FROM settings WHERE key = 'checkout'"); } catch {} });
 
 async function session(username, password) {
   const r = await fetch(A + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-enzo-admin': '1', origin: ORIGIN }, body: JSON.stringify({ username, password }) });

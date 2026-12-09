@@ -79,6 +79,10 @@ ENZO HQ (/secure-admin-portal) ── staff cookie ──►  hq.js (permission 
 4. **Live checks** (5 minutes): register a test account on shop.enzolhr.com; sign in with Google; save a profile; place a bespoke order; see it in ENZO HQ; ENZO HQ → Firebase & integrations → *Run connection check*; suspend and reactivate the test account; delete it.
 5. Rollback if needed: revert the merge on GitHub (pages and Worker redeploy). The new tables can stay; nothing old depends on them.
 
+## 6a. Reservations need an account (10 Dec 2026)
+
+On the bag page the reservation form creates the customer's ENZO account from the email and phone they type (or signs them in if the email already has one), emails a confirmation link, notices when it is clicked, then reserves. The server refuses `/api/orders` without a signed-in active account (401, `need: account`) or with an unconfirmed email (403, `need: verify`); Google sign-ins count as confirmed. Switch: admin > Delivery & payment > Who can reserve (audited). If the shop server is down, the WhatsApp fallback still works. SMS codes are not used (Firebase paid plan).
+
 ## 7. Open items (not done, and why)
 
 | Item | Status / reason | Suggested next step |

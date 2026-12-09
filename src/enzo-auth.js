@@ -34,16 +34,16 @@ const WORDS = {
 };
 export const words = e => WORDS[e && e.code] || (e && e.message && !/firebase/i.test(e.message) ? e.message : 'Something went wrong. Try again.');
 
-export async function register(email, password, name) {
+export async function register(email, password, name, after = '/account/verify/') {
   const c = await createUserWithEmailAndPassword(auth, email, password);
   if (name) await updateProfile(c.user, { displayName: name }).catch(() => {});
-  await sendEmailVerification(c.user, back('/account/verify/')).catch(() => {});
+  await sendEmailVerification(c.user, back(after)).catch(() => {});
   return c.user;
 }
 export const login = (email, password) => signInWithEmailAndPassword(auth, email, password).then(c => c.user);
 export const google = () => { const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return signInWithPopup(auth, p).then(c => c.user); };
 export const resetPassword = email => sendPasswordResetEmail(auth, email, back('/account/login/'));
-export const resendVerification = () => auth.currentUser ? sendEmailVerification(auth.currentUser, back('/account/verify/')) : Promise.resolve();
+export const resendVerification = (after = '/account/verify/') => auth.currentUser ? sendEmailVerification(auth.currentUser, back(after)) : Promise.resolve();
 export const refreshUser = () => auth.currentUser ? reload(auth.currentUser).then(() => auth.currentUser.getIdToken(true)).then(() => auth.currentUser) : Promise.resolve(null);
 export const logout = () => signOut(auth);
 
