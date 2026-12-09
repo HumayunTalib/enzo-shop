@@ -118,7 +118,7 @@ async function customerStats(env) {
 }
 
 /* ---------- photos ---------- */
-async function saveImage(req, env, productId, tag) {
+export async function saveImage(req, env, productId, tag) {
   const form = await req.formData();
   const isWebp = async f => { if (!f || typeof f === 'string' || f.size > 1900000) return null; const b = new Uint8Array(await f.arrayBuffer()); return String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP' ? b : null; };
   const [a, c] = await Promise.all([isWebp(form.get('big')), isWebp(form.get('small'))]);
@@ -566,6 +566,7 @@ export async function adminApi(req, env, route, m, user) {
     const b = await body(req), username = text(b.username, 40).toLowerCase(), name = text(b.name, 80), role = String(b.role), pw = String(b.password || '');
     if (!/^[a-z0-9._-]{3,40}$/.test(username) || username === 'owner') throw new Bad(400, 'Usernames use 3 to 40 letters, numbers, dots or dashes, and cannot be "owner".');
     if (!ROLES[role]) throw new Bad(400, 'Choose a role.');
+    if (role === 'super' && user.id !== 0) throw new Bad(403, 'Only the owner account can create a Super Administrator.');
     if (pw.length < 10) throw new Bad(400, 'Passwords need at least 10 characters.');
     if (!name) throw new Bad(400, 'Enter their name.');
     const h = await hashPassword(pw);
@@ -580,6 +581,8 @@ export async function adminApi(req, env, route, m, user) {
     const b = await body(req), role = b.role && ROLES[b.role] ? b.role : u.role, active = b.active === undefined ? u.active : (b.active ? 1 : 0), name = text(b.name ?? u.name, 80);
     const s = [DB.prepare('UPDATE users SET name = ?, role = ?, active = ? WHERE id = ?').bind(name, role, active, u.id)];
     const what = [];
+    if (role !== u.role && (role === 'super' || u.role === 'super') && user.id !== 0) throw new Bad(403, 'Only the owner account can grant or remove Super Administrator.');
+    if (u.id === user.id && role !== u.role) throw new Bad(403, 'You cannot change your own role.');
     if (role !== u.role) what.push(`role ${ROLES[u.role].label} → ${ROLES[role].label}`);
     if (active !== u.active) what.push(active ? 'reactivated' : 'deactivated');
     if (b.password) {

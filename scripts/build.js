@@ -73,6 +73,26 @@ fs.cpSync(at('images', 'products'), at('dist', 'images', 'products'), { recursiv
 fs.mkdirSync(at('dist', 'fonts'));
 fs.copyFileSync(at('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'), at('dist/fonts/inter.woff2'));
 fs.copyFileSync(at('src', 'shop.js'), at('dist', 'shop.js'));
+
+/* ---------- customer accounts (Firebase sign-in) and ENZO Bespoke ---------- */
+// Public web config only. Without it the build leaves accounts out entirely, so no link leads nowhere.
+const FB = fs.existsSync(at('data', 'firebase.json')) ? readJson('firebase.json') : null;
+const ACCOUNTS = !!(FB && FB.apiKey && FB.projectId && FB.authDomain && FB.appId);
+const MEASURE = readJson('measurements.json');
+if (ACCOUNTS) {
+  // the Firebase SDK is served from this site (no outside script), with its one import pointed at our copy
+  fs.mkdirSync(at('dist', 'acct', 'vendor'), { recursive: true });
+  const sdk = n => fs.readFileSync(at('node_modules', 'firebase', n), 'utf8').replace(/https:\/\/www\.gstatic\.com\/firebasejs\/[0-9.]+\/firebase-app\.js/g, './firebase-app.js').replace(/\n\/\/# sourceMappingURL=.*$/, '');
+  fs.writeFileSync(at('dist', 'acct', 'vendor', 'firebase-app.js'), sdk('firebase-app.js'));
+  fs.writeFileSync(at('dist', 'acct', 'vendor', 'firebase-auth.js'), sdk('firebase-auth.js'));
+  if (/gstatic\.com\/firebasejs/.test(fs.readFileSync(at('dist', 'acct', 'vendor', 'firebase-auth.js'), 'utf8'))) { console.error('Firebase SDK still imports from gstatic; check scripts/build.js.'); process.exit(1); }
+  for (const f of ['enzo-auth.js', 'account.js', 'studio.js']) fs.copyFileSync(at('src', f), at('dist', 'acct', f));
+}
+// pages that sign in may talk to Firebase Authentication; every other page keeps the strict policy
+const CSP_STRICT = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'";
+const EMU = process.env.FIREBASE_EMULATOR === '1' ? 'http://127.0.0.1:9099' : '';   // local tests only
+const CSP_AUTH = FB ? `default-src 'self'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com${EMU ? ' ' + EMU : ''}; frame-src https://${FB.authDomain} https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'` : CSP_STRICT;
+const authHead = () => `<script type="application/json" id="fb-config">${JSON.stringify({ apiKey: FB.apiKey, authDomain: FB.authDomain, projectId: FB.projectId, appId: FB.appId, ...(EMU ? { emulator: EMU } : {}) }).replace(/</g, '\\u003c')}</script>`;
 fs.copyFileSync(at('CNAME'), at('dist', 'CNAME'));
 fs.writeFileSync(at('dist', '.nojekyll'), '');
 
@@ -109,10 +129,10 @@ const colours = [...new Set(products.map(p => p.colour))].map(c => ({ colour: c,
 const icon = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
   menu: icon('<path d="M3 6h18M3 12h18M3 18h18"/>'), close: icon('<path d="M5 5l14 14M19 5L5 19"/>'),
-  search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), bag: icon('<path d="M5 8h14l1 13H4L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>')
+  search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>'), bag: icon('<path d="M5 8h14l1 13H4L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>')
 };
 const company = [['About', '/pages/about/'], ['Payment & delivery', '/pages/payment-delivery/'], ['Returns', '/pages/returns/'], ['Privacy', '/pages/privacy/'], ['Terms', '/pages/terms/']];
-const menu = [['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ['Contact', '/pages/contact/']];
+const menu = [['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ...(ACCOUNTS ? [['Bespoke tailoring', '/bespoke/'], ['My account', '/account/']] : []), ['Contact', '/pages/contact/']];
 const links = l => l.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('');
 const org = { '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': S.site + '/#store', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'], hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' } };
 const about = name => {
@@ -135,7 +155,7 @@ const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq
 const ld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
 
 const pages = [];
-function page({ url, title, desc, body, image = '/img/og.jpg', schema = [], index = true, preload = '', price = 0, photos = [] }) {
+function page({ url, title, desc, body, image = '/img/og.jpg', schema = [], index = true, preload = '', price = 0, photos = [], csp = CSP_STRICT, head = '' }) {
   const canonical = S.site + url;
   if (index) pages.push({ url: canonical, photos });
   const full = title.includes('ENZO') ? title : `${title} | ENZO Textiles`;
@@ -144,7 +164,7 @@ function page({ url, title, desc, body, image = '/img/og.jpg', schema = [], inde
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
 <title>${esc(full)}</title>
 <meta name="description" content="${esc(desc)}">
 ${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" content="noindex">'}
@@ -157,7 +177,7 @@ ${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" co
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>${preload}
 <link rel="stylesheet" href="/styles.css">
 ${[org, ...schema].map(ld).join('\n')}
-<script src="/shop.js" defer></script>
+<script src="/shop.js" defer></script>${head}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -165,7 +185,7 @@ ${[org, ...schema].map(ld).join('\n')}
 <header class="top">
   <button type="button" class="ico" data-open="menu" aria-label="Open menu">${I.menu}</button>
   <a class="logo" href="/" aria-label="ENZO Textiles, shop home"><img src="/img/logo.webp" alt="ENZO Textiles" width="320" height="122"></a>
-  <div class="top-r"><button type="button" class="ico" data-open="search" aria-label="Search">${I.search}</button><button type="button" class="ico" data-open="bag" aria-label="Open bag">${I.bag}<span class="count" data-count hidden></span></button></div>
+  <div class="top-r">${ACCOUNTS ? `<a class="ico" href="/account/" aria-label="My account">${I.user}</a>` : ''}<button type="button" class="ico" data-open="search" aria-label="Search">${I.search}</button><button type="button" class="ico" data-open="bag" aria-label="Open bag">${I.bag}<span class="count" data-count hidden></span></button></div>
 </header>
 <main id="main">
 ${body}
@@ -226,7 +246,7 @@ products.forEach(p => {
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>
 <button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
-<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>
+<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>${ACCOUNTS ? `<p class="save-l"><a href="/account/save/?slug=${p.slug}">Save to my collection</a>${S.bespoke && S.bespoke.enabled === false ? '' : ` · <a href="/bespoke/">Have it stitched to your measurements</a>`}</p>` : ''}
 <p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
 <section class="wrap sec"><div class="sec-h"><h2 class="h">More fabric</h2><a href="/collections/all/">Shop all</a></div><ul class="row">${more.map(x => card(x)).join('')}</ul></section>`
   });
@@ -235,6 +255,7 @@ ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a
 /* ---------- bag ---------- */
 page({
   url: '/bag/', index: false, title: 'Reserve your pieces', desc: 'Reserve your fabric and pay by Raast.',
+  ...(ACCOUNTS ? { csp: CSP_AUTH, head: authHead() + '\n<script type="module" src="/acct/enzo-auth.js"></script>' } : {}),
   body: `<section class="wrap sec narrow"><h1 class="h big-h">Reserve</h1><div id="checkout" data-wa="${S.whatsapp}" data-hold="${S.hold_hours}" data-raast-title="${esc(S.raast.account_title)}" data-raast-id="${esc(S.raast.raast_id)}" data-pay-by="${payBy}" data-bank="${esc(JSON.stringify(bankRows))}"><div data-bag></div>
 <form id="reserve" hidden novalidate><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>City<input name="city" autocomplete="address-level2" maxlength="60" required></label>
 <fieldset><legend>How will you get it?</legend><label><input type="radio" name="get" value="Delivery" checked> Delivery</label><label><input type="radio" name="get" value="Pickup"> Pickup in Lahore</label></fieldset>
@@ -254,6 +275,34 @@ text('terms', 'Terms', 'Terms for reserving and buying fabric.', `<p>A piece is 
 text('contact', 'Contact', 'Ask ENZO Textiles about a fabric, colour or order. Message us on WhatsApp, email or Instagram.', `<p>WhatsApp: <a href="https://wa.me/${S.whatsapp}">${S.phone_display}</a></p><p>Email: <a href="mailto:${S.email}">${S.email}</a></p><p>Instagram: <a href="${insta}">@${S.instagram}</a></p>
 <form id="ask" data-live hidden novalidate><h2>Send us a message</h2><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>Fabric you are asking about <span class="muted">(optional)</span><input name="product" maxlength="120"></label><label>Message<textarea name="message" maxlength="1500" rows="4" required></textarea></label><p class="err" role="alert"></p><button class="btn">Send</button><p class="note">We reply on WhatsApp.</p></form>`);
 page({ url: '/404.html', index: false, title: 'Page not found', desc: 'This page does not exist.', body: '<section class="wrap sec narrow"><h1 class="h big-h">Page not found</h1><p>The piece may have been sold or the link is old.</p><a class="btn" href="/collections/all/">Shop all</a></section>' });
+
+/* ---------- customer accounts and ENZO Bespoke ---------- */
+if (ACCOUNTS) {
+  const acctHead = authHead() + `\n<script type="application/json" id="m-config">${JSON.stringify({ units: MEASURE.units, methods: MEASURE.methods, fits: MEASURE.fits, fields: MEASURE.fields }).replace(/</g, '\\u003c')}</script>\n<script type="module" src="/acct/account.js"></script>`;
+  const acct = (url, pg, title, desc) => page({ url, index: false, title, desc, csp: CSP_AUTH, head: acctHead,
+    body: `<div id="acct" data-page="${pg}" data-wa="${S.whatsapp}"><section class="wrap sec narrow"><p class="muted">Loading your account…</p></section></div><noscript><section class="wrap sec narrow"><p>Your ENZO account needs JavaScript. You can still <a href="https://wa.me/${S.whatsapp}">order on WhatsApp</a>.</p></section></noscript>` });
+  acct('/account/', 'home', 'My account', 'Your ENZO orders, measurements and bespoke tailoring.');
+  acct('/account/settings/', 'settings', 'Account settings', 'Your ENZO profile, addresses and sign-in.');
+  acct('/account/login/', 'login', 'Sign in', 'Sign in to your ENZO account.');
+  acct('/account/register/', 'register', 'Create an account', 'Register with ENZO Textiles to save your measurements and order bespoke tailoring.');
+  acct('/account/forgot/', 'forgot', 'Reset your password', 'Reset the password for your ENZO account.');
+  acct('/account/verify/', 'verify', 'Confirm your email', 'Confirm the email address of your ENZO account.');
+  acct('/account/save/', 'save', 'Save to my collection', 'Save fabric to your ENZO collection.');
+
+  // public page about the service. Prices come from the admin panel (exported hourly), never typed into the code.
+  const B = S.bespoke || null, pk = (k, name, tag) => `<div class="pkg"><p class="eyebrow">${tag}</p><h3>${name}</h3>${B ? `<p class="pkg-p">${money(B[k + '_price'])} <span>per suit, plus the fabric</span></p><ul>${(B[k + '_includes'] || []).map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</div>`;
+  const steps = [['Choose your fabric', 'Pick an ENZO fabric that is in stock. One 4 m piece makes one shalwar kameez.'], ['Choose your tailoring', 'Standard custom tailoring, or designer tailoring with your choice of collar and cuff.'], ['Give your measurements', 'Measure yourself with our illustrated guide, or measure a kameez that already fits you. Save them for next time, and for your family.'], ['We check, then stitch', 'ENZO confirms the fabric and your measurements on WhatsApp before cutting. Follow each stage in your account until it is delivered.']];
+  page({
+    url: '/bespoke/', title: 'Bespoke Shalwar Kameez Tailoring', desc: `ENZO Bespoke: choose ENZO fabric and have your shalwar kameez stitched to your own measurements in Lahore.${B ? ` Tailoring from ${money(Math.min(B.standard_price, B.designer_price))} a suit.` : ''}`,
+    schema: B ? [{ '@context': 'https://schema.org', '@type': 'Service', name: 'ENZO Bespoke tailoring', serviceType: 'Custom shalwar kameez tailoring', provider: { '@id': S.site + '/#store' }, areaServed: 'PK', offers: [['standard', 'Standard custom tailoring'], ['designer', 'Designer custom tailoring']].map(([k, n]) => ({ '@type': 'Offer', name: n, price: B[k + '_price'], priceCurrency: 'PKR' })) }] : [],
+    body: `<section class="wrap sec bsp"><p class="eyebrow">ENZO Bespoke</p><h1 class="h big-h">Your fabric. Your measurements.</h1>
+<p class="intro">Choose an ENZO fabric and we stitch your shalwar kameez to your own measurements. Save your measurements once, then order again in a few taps.</p>
+${B && B.enabled === false ? '<p class="note">Bespoke orders are paused for now. Message us on WhatsApp for stitching.</p>' : `<div class="pk2">${pk('standard', 'Standard custom tailoring', 'Package A')}${pk('designer', 'Designer custom tailoring', 'Package B')}</div>
+<a class="btn" href="/account/#bespoke/new">Start a bespoke order</a><a class="btn ghost" href="/account/register/?next=${encodeURIComponent('/account/#bespoke/new')}">Create an account first</a>`}
+<ol class="bsp-steps">${steps.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ol>
+<p class="note">Your measurements are private to your account. Each order keeps its own copy, so it is stitched exactly as you sent it.</p></section>`
+  });
+}
 
 /* ---------- data and search-engine files ---------- */
 out('/products.json', JSON.stringify(products.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, status: p.status, image: p.images[0].small || p.images[0].src }))));

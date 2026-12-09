@@ -11,6 +11,10 @@ routes = [
 
 [vars]
 GH_REPO = "HumayunTalib/enzo-shop"
+# Customer sign-in (Firebase Authentication, project "ENZO Shop"). Public values, not secrets:
+# the server checks every sign-in token against Google's published keys for this project.
+FIREBASE_PROJECT_ID = "enzo-shop-c4fee"
+FIREBASE_API_KEY = "AIzaSyDLhyb_zXYPveexjUivYXmNKMwkGshNyd0"
 
 [[d1_databases]]
 binding = "DB"

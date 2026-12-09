@@ -128,11 +128,17 @@ export function sameBytes(a, b) {
 /* ---------- roles: checked on the server for every request ---------- */
 export const ROLES = {
   super: { label: 'Super Administrator', perms: ['*'] },
-  store: { label: 'Store Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit'] },
+  system: { label: 'System Administrator', perms: ['dashboard', 'system', 'security', 'audit'] },
+  store: { label: 'Store Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit', 'accounts', 'accounts.export', 'bespoke', 'measurements'] },
   inventory: { label: 'Inventory Manager', perms: ['dashboard', 'products', 'products.cost', 'inventory', 'reports'] },
   orders: { label: 'Order Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries'] },
-  finance: { label: 'Finance Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost'] },
-  content: { label: 'Content Manager', perms: ['dashboard', 'products', 'content', 'discounts', 'enquiries'] }
+  finance: { label: 'Finance Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost', 'bespoke', 'bespoke.pay'] },
+  content: { label: 'Content Manager', perms: ['dashboard', 'products', 'content', 'discounts', 'enquiries'] },
+  customer: { label: 'Customer Manager', perms: ['dashboard', 'accounts', 'accounts.manage', 'accounts.export', 'customers', 'enquiries', 'bespoke', 'membership'] },
+  sales: { label: 'Sales Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries', 'discounts', 'accounts', 'bespoke', 'bespoke.pay'] },
+  tailoring: { label: 'Tailoring Manager', perms: ['dashboard', 'bespoke', 'bespoke.manage', 'bespoke.config', 'measurements'] },
+  support: { label: 'Support Staff', perms: ['dashboard', 'accounts', 'enquiries', 'bespoke'] },
+  viewer: { label: 'Viewer / Auditor', perms: ['dashboard', 'accounts', 'bespoke', 'audit'] }
 };
 export const can = (user, perm) => { const p = (ROLES[user.role] || { perms: [] }).perms; return p.includes('*') || p.includes(perm); };
 export const need = (user, perm) => { if (!can(user, perm)) throw new Bad(403, 'Your role does not allow this.'); };

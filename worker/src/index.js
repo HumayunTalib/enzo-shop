@@ -5,6 +5,9 @@ import adminJs from './admin/app.ui.js';
 import adminCss from './admin/app.ui.css';
 import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES } from './lib.js';
 import { adminApi, PRINT_JS } from './admin.js';
+import { accountApi, accountIdFor, bespokeSettings } from './account.js';
+import { hqApi } from './hq.js';
+import hqJs from './admin/hq.ui.js';
 
 const ADMIN = '/secure-admin-portal';
 const COOKIE = 'enzo_admin';
@@ -16,6 +19,8 @@ async function exportData(env) {
   const hero = banner.results.find(i => i.tag === 'hero'), heroM = banner.results.find(i => i.tag === 'hero-m');
   if (S.hero) { if (hero) S.hero.image = imgUrls(hero).src; if (heroM) S.hero.image_m = imgUrls(heroM).src; }
   delete S.low_stock; delete S.low_stock_m;
+  // bespoke prices for the public /bespoke/ page (customer-facing values only); skipped before the v4 database change
+  try { const B = await bespokeSettings(env); S.bespoke = { enabled: B.enabled, standard_price: B.standard_price, designer_price: B.designer_price, standard_includes: B.standard_includes, designer_includes: B.designer_includes }; } catch {}
   return {
     settings: S,
     products: list.map(p => ({
@@ -46,6 +51,7 @@ async function publicApi(req, env, path) {
     q.lines = q.lines.map(({ unit_cost, grade, article, category, ...l }) => l);   // costs stay private
     return json(q);
   }
+  if (path.startsWith('/api/account/')) return accountApi(req, env, path);
   if (path === '/api/orders' && m === 'POST') return placeOrder(req, env);
   if (path === '/api/enquiry' && m === 'POST') {
     const b = await body(req);
@@ -75,12 +81,17 @@ async function placeOrder(req, env) {
   if (q.unavailable.length) return json({ error: 'Some pieces in your bag are no longer available.', unavailable: q.unavailable }, 409);
   if (b.code && !q.code) throw new Bad(400, q.code_error || 'That code is not valid.');
   const S = q.settings, hold = Number(S.hold_hours) || 24;
+  const accountId = await accountIdFor(req, env);   // signed-in customers see the order in My account
   const d = new Date(), two = n => String(n).padStart(2, '0');
   const ref = `ENZO-${String(d.getUTCFullYear()).slice(2)}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}-` + [...crypto.getRandomValues(new Uint8Array(4))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
   const DB = env.DB, OID = '(SELECT id FROM orders WHERE ref = ?)';
   const stmts = [
-    DB.prepare(`INSERT INTO orders (ref, name, phone, city, address, method, note, subtotal, discount_code, discount, shipping, shipping_note, total, hold_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))`)
-      .bind(ref, name, phone, city, address, q.method, note, q.subtotal, q.code || null, q.discount, q.shipping, q.shipping_note, q.total, `+${hold} hours`)
+    // account_id is written only for signed-in customers, so guest checkout never depends on the v4 database change
+    accountId
+      ? DB.prepare(`INSERT INTO orders (ref, name, phone, city, address, method, note, subtotal, discount_code, discount, shipping, shipping_note, total, hold_until, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?), ?)`)
+        .bind(ref, name, phone, city, address, q.method, note, q.subtotal, q.code || null, q.discount, q.shipping, q.shipping_note, q.total, `+${hold} hours`, accountId)
+      : DB.prepare(`INSERT INTO orders (ref, name, phone, city, address, method, note, subtotal, discount_code, discount, shipping, shipping_note, total, hold_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))`)
+        .bind(ref, name, phone, city, address, q.method, note, q.subtotal, q.code || null, q.discount, q.shipping, q.shipping_note, q.total, `+${hold} hours`)
   ];
   for (const l of q.lines) {
     stmts.push(DB.prepare(`INSERT INTO order_items (order_id, product_id, code, title, article, category, colour, grade, unit, qty, price, unit_cost, line_total) VALUES (${OID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -156,7 +167,7 @@ export const PAGE_HEADERS = {
 async function adminRoute(req, env, path) {
   if (path === ADMIN) return Response.redirect(new URL(ADMIN + '/', req.url).toString(), 301);
   if (path === ADMIN + '/') return new Response(adminHtml, { headers: { ...PAGE_HEADERS, 'content-type': 'text/html; charset=utf-8' } });
-  if (path === ADMIN + '/app.js') return new Response(adminJs, { headers: { ...PAGE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } });
+  if (path === ADMIN + '/app.js') return new Response(hqJs + '\n' + adminJs, { headers: { ...PAGE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } });
   if (path === ADMIN + '/app.css') return new Response(adminCss, { headers: { ...PAGE_HEADERS, 'content-type': 'text/css; charset=utf-8' } });
   if (path === ADMIN + '/print.js') return new Response(PRINT_JS, { headers: { ...PAGE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } });
   const isApi = path.startsWith(ADMIN + '/api/'), isPrint = path.startsWith(ADMIN + '/print/');
@@ -177,6 +188,8 @@ async function adminRoute(req, env, path) {
   const user = await currentUser(req, env);
   if (!user) return isPrint ? new Response('Sign in to the admin first.', { status: 401, headers: PAGE_HEADERS }) : json({ error: 'Sign in again.', signin: true, configured: !!env.ADMIN_PASSWORD }, 401);
   if (route === '/me' && m === 'GET') return json({ user, role: ROLES[user.role].label, perms: ROLES[user.role].perms });
+  const hq = await hqApi(req, env, route, m, user);
+  if (hq) return hq;
   return adminApi(req, env, route, m, user);
 }
 
@@ -231,7 +244,7 @@ export default {
       if (path.startsWith('/api/')) return await publicApi(req, env, path);
       return withShopHeaders(await fetch(req)); // not ours: let GitHub Pages answer
     } catch (e) {
-      if (e instanceof Bad) return json({ error: e.message }, e.status);
+      if (e instanceof Bad) return json({ error: e.message, ...(e.suspended ? { suspended: true } : {}), ...(e.revoked ? { revoked: true } : {}) }, e.status);
       console.error(e && e.stack || e);
       return json({ error: 'Something went wrong. Try again in a moment.' }, 500);
     }

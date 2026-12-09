@@ -1,0 +1,7 @@
+{
+  "_about": "Public Firebase web config for shop.enzolhr.com (project enzo-shop-c4fee). These values are meant to be in the browser; they are not secrets. Security comes from the server checking every sign-in token. Never put a service-account key here.",
+  "apiKey": "AIzaSyDLhyb_zXYPveexjUivYXmNKMwkGshNyd0",
+  "authDomain": "enzo-shop-c4fee.firebaseapp.com",
+  "projectId": "enzo-shop-c4fee",
+  "appId": "1:917946971980:web:781b1e0414769323e8c1e9"
+}

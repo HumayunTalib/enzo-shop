@@ -148,7 +148,12 @@
         if (!b) { btn.disabled = false; err.textContent = 'We could not check the stock. Check your connection and try again.'; return; }
         if (b.gone || !b.items.length) { btn.disabled = false; return; }
         if (!live) { btn.disabled = false; return done(b, null); }
-        fetch('/api/orders', { method: 'POST', headers: JSONH, body: JSON.stringify(orderBody()) }).then(function (r) {
+        // signed in? send the sign-in token so the order shows in My account (never blocks a guest order)
+        var withAuth = window.enzoAuth ? Promise.race([window.enzoAuth.token(), new Promise(function (ok) { setTimeout(ok, 2500); })]).catch(function () { return null; }) : Promise.resolve(null);
+        withAuth.then(function (t) {
+          var h = { 'content-type': 'application/json' }; if (t) h.authorization = 'Bearer ' + t;
+          return fetch('/api/orders', { method: 'POST', headers: h, body: JSON.stringify(orderBody()) });
+        }).then(function (r) {
           return r.json().then(function (d) { return { r: r, d: d }; });
         }).then(function (x) {
           btn.disabled = false;

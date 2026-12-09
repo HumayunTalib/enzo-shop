@@ -23,7 +23,8 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
       if (wide > 0) broken.push(`${u} scrolls sideways by ${wide}px`);
       for (const h of await p.$$eval('a[href^="/"],img[src^="/"],video[src^="/"],track[src^="/"]', l => l.map(a => a.getAttribute('href') || a.getAttribute('src')))) {
         if (seen.has(h)) continue; seen.add(h);
-        if (h.endsWith('/')) todo.push(h); else if ((await ctx.request.get(base + h)).status() !== 200) broken.push(h);
+        // account pages sign in and redirect in the browser; check they exist here, test-accounts-e2e.js runs them
+        if (h.endsWith('/') && !h.startsWith('/account/')) todo.push(h); else if ((await ctx.request.get(base + h.split('?')[0])).status() !== 200) broken.push(h);
       }
     }
     assert.deepStrictEqual(broken, []);

@@ -737,6 +737,11 @@
   }
   window.addEventListener('hashchange', route);
 
+  /* ENZO HQ modules (hq.ui.js, served in front of this file) plug in here with the same helpers */
+  (window.ENZO_HQ || []).forEach(function (ext) {
+    ext({ $: $, $$: $$, view: view, api: api, BASE: BASE, esc: esc, n0: n0, money: money, when: when, date: date, ago: ago, wa: wa, icon: icon, IC: IC, toast: toast, fail: fail, formData: formData, bind: bind, field: field, area: area, select: select, empty: empty, tip: tip, head: head, section: section, dl: dl, modal: modal, act: act, kpi: kpi, can: can, pages: pages, TITLES: TITLES, NAV: NAV, me: function () { return ME; } });
+  });
+
   function start() {
     api('/me').then(function (d) {
       ME = d; PERMS = d.perms;
