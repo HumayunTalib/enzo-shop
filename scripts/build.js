@@ -9,6 +9,8 @@ const readJson = f => {
 };
 const S = readJson('settings.json');
 const products = readJson('products.json');
+// Material facts per article. Kept in the repo (the admin panel does not overwrite this file).
+const specs = fs.existsSync(at('data', 'specs.json')) ? readJson('specs.json') : {};
 
 /* ---------- check the data, so a typo never reaches the live shop ---------- */
 const problems = [];
@@ -35,6 +37,17 @@ if (bank.iban) {
   const ok = /^PK\d{2}[A-Z]{4}\d{16}$/.test(bank.iban) && BigInt(digits) % 97n === 1n;
   if (!ok || (bank.account_no && !bank.iban.endsWith(bank.account_no))) { console.error('Fix data/settings.json: the bank IBAN is mistyped or does not match the account number.'); process.exit(1); }
 }
+/* ---------- specs: only checked facts reach customers ---------- */
+const pending = new Set();
+const specOf = p => {
+  const src = specs[p.article] || specs[p.quality] || {}, ok = {};
+  Object.entries(src).forEach(([k, v]) => {
+    if (typeof v !== 'string' || !v.trim()) return;
+    if (/^\[VERIFY/i.test(v.trim())) pending.add(`${p.article || p.quality} ${k}: ${v}`);
+    else ok[k] = v.trim();
+  });
+  return ok;
+};
 const bankRows = bank.iban || bank.account_no ? [['Bank', bank.name], ['Account title', bank.account_title], ['Account no', bank.account_no], ['IBAN', bank.iban]].filter(r => r[1]) : [];
 const payBy = bankRows.length ? 'Raast or bank transfer' : 'Raast';
 
@@ -80,9 +93,9 @@ products.forEach(p => {
   p.og = files.includes('og.jpg') ? `/images/products/${p.slug}/og.jpg` : '/img/og.jpg';
 });
 const img = (im, alt, { cls = '', eager = false, sizes = '(min-width:900px) 25vw, 70vw' } = {}) =>
-  `<img src="${im.small || im.src}"${im.small ? ` srcset="${im.small} 800w, ${im.src} 1600w" sizes="${sizes}"` : ''} alt="${esc(alt)}" width="640" height="800"${cls ? ` class="${cls}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+  `<img src="${esc(im.small || im.src)}"${im.small ? ` srcset="${esc(im.small)} 800w, ${esc(im.src)} 1600w" sizes="${sizes}"` : ''} alt="${esc(alt)}" width="640" height="800"${cls ? ` class="${cls}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
 
-const video = (v, cls = '') => `<video${cls ? ` class="${cls}"` : ''} src="${v.src}" poster="${v.poster}" width="720" height="1280" controls playsinline preload="none" aria-label="${esc(v.title)}"><track kind="captions" srclang="en" label="English" src="${v.captions}"></video>`;
+const video = (v, cls = '') => `<video${cls ? ` class="${cls}"` : ''} src="${esc(v.src)}" poster="${esc(v.poster)}" width="720" height="1280" controls playsinline preload="none" aria-label="${esc(v.title)}"><track kind="captions" srclang="en" label="English" src="${esc(v.captions)}"></video>`;
 
 const qualities = [...new Set(products.map(p => p.quality))].map(name => ({ name, url: `/collections/${slugify(name)}/`, items: products.filter(p => p.quality === name) }));
 
@@ -107,10 +120,13 @@ const crumbLd = list => ({ '@context': 'https://schema.org', '@type': 'Breadcrum
 const crumbs = list => `<nav class="muted crumbs" aria-label="Breadcrumb">${list.map(([name, u], i) => i < list.length - 1 ? `<a href="${u}">${esc(name)}</a> / ` : `<span aria-current="page">${esc(name)}</span>`).join('')}</nav>`;
 const faq = [
   ['Is the fabric stitched?', 'No. You receive unstitched fabric, ready for your tailor.'],
+  ['What is the fabric made of?', 'Each product page lists the fibre, finish and code we have checked. If a detail you need is not listed, ask us on WhatsApp before you pay and we will check it on the piece.'],
+  ['Will a repeat purchase match?', 'Every shade of an article is made to the same construction and finish. Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
   ['How much fabric do I need?', 'It depends on your size and the cut. Use our <a href="https://enzolhr.com/journal/shalwar-kameez-fabric-quantity.html">fabric quantity guide</a>, then ask us for the piece length.'],
-  ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.']
+  ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.'],
+  ['Buying in bulk?', 'This shop sells finished pieces only. For greige or finished fabric by the metre in bulk, go to <a href="https://enzolhr.com/">enzolhr.com</a>.']
 ];
 const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`;
 const ld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
@@ -158,7 +174,7 @@ ${body}
     <nav aria-label="Company"><h2>Company</h2><ul>${links(company)}</ul></nav>
     <div><h2>Talk to us</h2><ul><li><a href="${insta}" rel="noopener" target="_blank">@${S.instagram}</a></li><li><a href="https://wa.me/${S.whatsapp}" rel="noopener" target="_blank">WhatsApp ${S.phone_display}</a></li></ul></div>
   </div>
-  <p class="wrap copy">© 2026 ENZO Textiles</p>
+  <p class="wrap copy">© ${new Date().getFullYear()} ENZO Textiles</p>
 </footer>
 <dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(menu)}</ul><ul>${links(company)}</ul></dialog>
 <dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Colour or quality" autocomplete="off"><ul class="chips">${links([['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url])])}</ul><div id="results" aria-live="polite"></div></div></dialog>
@@ -177,7 +193,7 @@ page({
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
   preload: `<link rel="preload" as="image" href="${heroM}" media="(max-width:899px)"><link rel="preload" as="image" href="${heroD}" media="(min-width:900px)">`,
   body: `<section class="hero"><picture><source media="(min-width:900px)" srcset="${heroD}"><img src="${heroM}" alt="${esc(S.hero.image_alt)}" width="800" height="1000" fetchpriority="high"></picture>
-<div class="hero-t"><p>${esc(S.hero.label)}</p><h1>${esc(S.hero.headline)}</h1><a class="btn light" href="${S.hero.link}">${esc(S.hero.button)}</a></div></section>
+<div class="hero-t"><p>${esc(S.hero.label)}</p><h1>${esc(S.hero.headline)}</h1><a class="btn light" href="${esc(S.hero.link)}">${esc(S.hero.button)}</a></div></section>
 ${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a href="${q.url}">View all ${q.items.length}</a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
 <section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>${colours.length ? `<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="chips">${links(colours.map(c => [c.name, c.url]))}</ul></section>` : ''}${faqHtml}`
 });
@@ -195,10 +211,12 @@ products.forEach(p => {
   const same = products.filter(x => x.article && x.article === p.article);
   const free = products.filter(x => x !== p && x.status === 'available');
   const more = [...free.filter(x => x.quality === p.quality).slice(0, 2), ...free.filter(x => x.quality !== p.quality)].concat(free.filter(x => x.quality === p.quality).slice(2)).slice(0, 4);
-  const rows = [['Quality', p.quality], ['Colour', p.colour], p.finish ? ['Finish', p.finish] : null, p.length_m ? ['Piece length', p.length_m + ' m'] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
+  const sp = specOf(p), length = p.length_m ? p.length_m + ' m' : sp.length;
+  const rows = [['Quality', p.quality], ['Colour', p.colour], sp.fibre ? ['Fibre', sp.fibre] : null, sp.blend ? ['Blend', sp.blend] : null, p.finish ? ['Finish', p.finish] : null, sp.process ? ['Dyeing & finish', sp.process] : null, sp.greige ? ['Greige base', sp.greige] : null, sp.width ? ['Width', sp.width] : null, sp.weight ? ['Weight', sp.weight] : null, length ? ['Piece length', length] : null, sp.makes ? ['One piece makes', sp.makes] : null, sp.care ? ['Care', sp.care] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
+  const material = sp.blend && sp.fibre ? `${sp.fibre}, ${sp.blend}` : sp.fibre || about(p.quality).material;
   page({
     url, title: p.seo_title || `${p.title} Men's Unstitched Fabric`, desc: p.seo_desc || `${p.title}: ${about(p.quality).kind || p.quality + ' fabric'}. ${money(p.price_pkr)}. Reserve on WhatsApp and pay by ${payBy}.`, image: p.og, price: p.price_pkr, photos: p.images.map(i => S.site + i.src),
-    schema: [crumbLd([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]]), { '@context': 'https://schema.org', '@type': 'Product', name: `${p.title} Men's Unstitched Fabric`, brand: { '@type': 'Brand', name: 'ENZO Textiles' }, ...(p.article ? { inProductGroupWithID: slugify(p.article) } : {}), ...(about(p.quality).material ? { material: about(p.quality).material } : {}), audience: { '@type': 'PeopleAudience', suggestedGender: 'male' }, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, itemCondition: 'https://schema.org/NewCondition', seller: { '@id': S.site + '/#store' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' }, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
+    schema: [crumbLd([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]]), { '@context': 'https://schema.org', '@type': 'Product', name: `${p.title} Men's Unstitched Fabric`, brand: { '@type': 'Brand', name: 'ENZO Textiles' }, ...(p.article ? { inProductGroupWithID: slugify(p.article) } : {}), ...(material ? { material } : {}), audience: { '@type': 'PeopleAudience', suggestedGender: 'male' }, sku: p.code, description: p.description, color: p.colour, category: p.quality, image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: p.price_pkr, itemCondition: 'https://schema.org/NewCondition', seller: { '@id': S.site + '/#store' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' }, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
     body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, i ? `${p.title}, folded piece` : `${p.title}, ${p.quality} fabric`, { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}${p.video ? video(p.video) : ''}</div>
 <div class="info">${crumbs([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]])}<h1 class="h big-h">${esc(p.title)}</h1><p class="price"><span data-price="${p.slug}">${money(p.price_pkr)}</span> <span class="badge in" data-status="${p.slug}">${label[p.status]}</span></p>
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
@@ -206,7 +224,7 @@ ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>
 <button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
 <a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>
-<p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen.</p></div></section>
+<p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
 <section class="wrap sec"><div class="sec-h"><h2 class="h">More fabric</h2><a href="/collections/all/">Shop all</a></div><ul class="row">${more.map(x => card(x)).join('')}</ul></section>`
   });
 });
@@ -224,12 +242,12 @@ page({
 });
 
 /* ---------- info pages ---------- */
-const text = (slug, title, desc, html) => page({ url: `/pages/${slug}/`, title, desc, body: `<article class="wrap sec narrow prose"><h1 class="h big-h">${title}</h1>\n<!-- REVIEW -->\n${html}</article>` });
-text('about', 'About', "ENZO Textiles is a fabric company in Lahore, Pakistan, selling men's unstitched fabric by the whole piece.", '<p>ENZO Textiles is a fabric company in Lahore, Pakistan. This shop sells finished fabric by the whole piece, so each piece goes to one buyer.</p><p>Buying in bulk? Visit <a href="https://enzolhr.com/">enzolhr.com</a>.</p>');
+const text = (slug, title, desc, html) => page({ url: `/pages/${slug}/`, title, desc, body: `<article class="wrap sec narrow prose"><h1 class="h big-h">${title}</h1>\n${html}</article>` });
+text('about', 'About', "The retail shop of ENZO Textiles, Lahore: men's unstitched fabric finished from our own greige and sold direct, by the whole piece.", '<p>This is the retail shop of ENZO Textiles, part of Humayun Ibrahim Textile, a textile business in Lahore since 1996.</p><p>The pieces here are finished from greige fabric we supply ourselves and sold to you direct, with no wholesaler or retailer in between. That is where the price comes from.</p><p>Every shade of an article is made to the same construction and finish. Each product page lists only what we have checked. If a detail is not listed, ask us and we will check it on the piece.</p><p>Each piece is sold whole, to one buyer.</p><p>Buying in bulk? Greige and finished fabric by the metre are on <a href="https://enzolhr.com/">enzolhr.com</a>.</p>');
 text('payment-delivery', 'Payment & delivery', 'How to pay by Raast and receive your fabric.', `<h2>Payment</h2><p>We accept payment by ${payBy} only. Send your reservation on WhatsApp and wait for us to confirm the piece. Then transfer the full amount and send us the screenshot.</p>${bankRows.length ? `<ul class="bank">${bankRows.map(([a, b]) => `<li>${a}: <b>${esc(b)}</b></li>`).join('')}</ul>` : ''}<p>We hold a confirmed piece for ${S.hold_hours} hours. If it is not paid for by then, it goes back on sale.</p><h2>Delivery and pickup</h2><p>We arrange delivery or pickup in Lahore after your payment is confirmed. The delivery charge is shown when you reserve, or agreed with you on WhatsApp before dispatch.</p>`);
 text('returns', 'Returns', 'What to do if there is a problem with your fabric.', '<p>If your piece is damaged or is not the one you reserved, send us photos on WhatsApp before you cut, wash or stitch it. We will agree a replacement or refund with you.</p><p>Not sure about a colour? Ask us for more photos before you pay.</p>');
 text('privacy', 'Privacy', 'What this shop does with your details.', '<p>Your bag is saved on your own device. When you reserve, your name, phone, city and address are saved with your order so we can handle it, and are put into a WhatsApp message for you to send. Messages from the contact form are saved the same way.</p><p>We count page visits for this shop only: the page, the site you came from, your country and the type of device. We store no cookies and no addresses for this, and nothing that identifies you.</p><p>This site uses no advertising or tracking cookies.</p>');
-text('terms', 'Terms', 'Terms for reserving and buying fabric.', `<p>A piece is reserved once we confirm it on WhatsApp, and sold once we confirm your payment. If two people ask for the same piece, the first confirmed request gets it.</p><p>Prices are in Pakistani rupees for the whole piece. Pieces are not cut.</p>`);
+text('terms', 'Terms', 'Terms for reserving and buying fabric.', `<p>A piece is reserved once we confirm it on WhatsApp, and sold once we confirm your payment. If two people ask for the same piece, the first confirmed request gets it.</p><p>Prices are in Pakistani rupees for the whole piece. Pieces are sold whole and not cut, unless the product page offers sale by the metre.</p><p>Shade can vary slightly between dye lots and on different screens. Ask for photos before you pay if the exact shade matters.</p>`);
 text('contact', 'Contact', 'Ask ENZO Textiles about a fabric, colour or order. Message us on WhatsApp, email or Instagram.', `<p>WhatsApp: <a href="https://wa.me/${S.whatsapp}">${S.phone_display}</a></p><p>Email: <a href="mailto:${S.email}">${S.email}</a></p><p>Instagram: <a href="${insta}">@${S.instagram}</a></p>
 <form id="ask" data-live hidden novalidate><h2>Send us a message</h2><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>Fabric you are asking about <span class="muted">(optional)</span><input name="product" maxlength="120"></label><label>Message<textarea name="message" maxlength="1500" rows="4" required></textarea></label><p class="err" role="alert"></p><button class="btn">Send</button><p class="note">We reply on WhatsApp.</p></form>`);
 page({ url: '/404.html', index: false, title: 'Page not found', desc: 'This page does not exist.', body: '<section class="wrap sec narrow"><h1 class="h big-h">Page not found</h1><p>The piece may have been sold or the link is old.</p><a class="btn" href="/collections/all/">Shop all</a></section>' });
@@ -241,3 +259,4 @@ out('/version.txt', (process.env.DATA_VERSION || 'local') + '\n');
 out('/robots.txt', `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${S.site}/sitemap.xml\n`);
 out('/site.webmanifest', JSON.stringify({ name: 'ENZO Textiles Shop', short_name: 'ENZO', start_url: '/', display: 'browser', background_color: '#ffffff', theme_color: '#0A0A0A', icons: [192, 512].map(n => ({ src: `/img/favicon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) }));
 console.log(`Built ${pages.length} pages, ${products.length} products.`);
+if (pending.size) console.log(`Specs still to confirm (hidden from customers until filled in data/specs.json):\n- ${[...pending].join('\n- ')}`);

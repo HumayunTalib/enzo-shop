@@ -1,0 +1,24 @@
+{
+  "_how": "Material facts for each article (all shades of an article share them). Shown in the spec list on each product page. A value that starts with [VERIFY is never shown to customers: the build lists it under 'Specs still to confirm'. Replace it with the checked fact, or delete the line. This file is not touched by the admin panel.",
+  "Ayrish": {
+    "fibre": "[VERIFY: fibre content of Ayrish, e.g. 100% cotton or PV blend + ratio]",
+    "greige": "[VERIFY: is Ayrish finished from ENZO greige? Which construction, e.g. finished 112x84 / 36x36 lot]",
+    "process": "[VERIFY: dyeing and finishing route that gives the matte finish]",
+    "width": "[VERIFY: finished width in inches, measured]",
+    "weight": "[VERIFY: GSM, measured on a finished piece]",
+    "length": "[VERIFY: piece length in metres, measured]",
+    "makes": "[VERIFY: what one piece makes, e.g. one shalwar kameez up to chest X in]",
+    "care": "[VERIFY: wash and iron instructions tested on this fabric]"
+  },
+  "Moses": {
+    "fibre": "Polyester-viscose (PV) blend",
+    "blend": "[VERIFY: polyester/viscose ratio]",
+    "greige": "[VERIFY: is Moses finished from ENZO greige? Which construction, e.g. finished 100x80 / 36x36 lot]",
+    "process": "[VERIFY: piece-dyed or yarn-dyed, and finish]",
+    "width": "[VERIFY: finished width in inches, measured]",
+    "weight": "[VERIFY: GSM, measured on a finished piece]",
+    "length": "[VERIFY: piece length in metres, measured]",
+    "makes": "[VERIFY: what one piece makes, e.g. one 2-piece suit or one shalwar kameez]",
+    "care": "[VERIFY: wash and iron instructions tested on this fabric]"
+  }
+}

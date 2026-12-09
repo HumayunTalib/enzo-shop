@@ -150,6 +150,9 @@ export async function stockAlerts(env, ids) {
   if (stmts.length) await env.DB.batch(stmts);
 }
 
+/* Most pieces of one product in one order. The shop's bag offers up to 10, so one unpaid order can hold no more than that. */
+export const MAX_PIECES = 10;
+
 /* ---------- price a bag: used for the live total and again when the order is placed ---------- */
 export async function quote(env, b) {
   const S = await getSettings(env);
@@ -173,7 +176,7 @@ export async function quote(env, b) {
       if (qty > p.stock_m) { unavailable.push({ slug, unit, title: p.title, left: p.stock_m }); continue; }
       lines.push({ ...base, price: p.price_per_m, unit_cost: p.cost_per_m, line_total: Math.round(p.price_per_m * qty) });
     } else {
-      if (qty > 20 || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
+      if (qty > MAX_PIECES || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
       lines.push({ ...base, price: p.price_pkr, unit_cost: p.cost_price, line_total: p.price_pkr * qty });
     }
   }
