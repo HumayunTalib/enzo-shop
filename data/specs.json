@@ -1,21 +1,21 @@
 {
-  "_how": "Material facts for each article (all shades share them). Shop pages show only: fibre + blend (as 'Fabric'), weave, width, length, makes, care. construction, yarn, loom, made, process and weight are kept here for trade (B2B) use and are NOT shown in the shop. A value starting with [VERIFY is never shown. Care: separate instructions with ';' to show them as a list.",
+  "_how": "Material facts for each article (all shades share them). Shop pages show only: fibre (as 'Fabric'), weave, width, length, care. blend and makes are kept for trade use and not shown (blend ratio is not shown, as on other Pakistani fabric shops). construction, yarn, loom, made, process and weight are kept here for trade (B2B) use and are NOT shown in the shop. A value starting with [VERIFY is never shown. Care: separate instructions with ';' to show them as a list.",
   "Ayrish": {
     "fibre": "Polyester-viscose (PV) blend",
     "blend": "90% polyester, 10% viscose",
-    "weave": "[VERIFY: plain or twill, as on the piece]",
+    "weave": "Plain",
     "construction": "64 x 64 / 26s x 26s",
     "process": "Dyed, normal finish",
     "width": "54 inches or more",
     "length": "4 m",
     "weight": "[VERIFY: GSM, measured on a finished piece]",
     "makes": "[VERIFY: what one 4 m piece makes, e.g. one shalwar kameez up to chest X in]",
-    "care": "[VERIFY: wash and iron instructions tested on this fabric]"
+    "care": "Wash in cold water; Do not bleach; Do not tumble dry on high heat; Dry in the shade"
   },
   "Moses": {
     "fibre": "Polyester-viscose (PV) blend",
     "blend": "[VERIFY: polyester/viscose ratio]",
-    "weave": "[VERIFY: plain or twill, as on the piece]",
+    "weave": "Plain",
     "yarn": "20/1, doubled",
     "loom": "Shuttleless loom",
     "made": "By ENZO, from yarn to finished fabric",
@@ -24,6 +24,6 @@
     "process": "[VERIFY: piece-dyed or yarn-dyed, and finish]",
     "weight": "[VERIFY: GSM, measured on a finished piece]",
     "makes": "[VERIFY: what one 4 m piece makes, e.g. one 2-piece suit or one shalwar kameez]",
-    "care": "[VERIFY: wash and iron instructions tested on this fabric]"
+    "care": "Wash in cold water; Do not bleach; Do not tumble dry on high heat; Dry in the shade"
   }
 }

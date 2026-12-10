@@ -23,7 +23,7 @@ const products = readJson('products.json');
 const specs = S.specs || (fs.existsSync(at('data', 'specs.json')) ? readJson('specs.json') : {});
 // What customers see on a product page (same level of detail as other Pakistani fabric shops). Technical keys such as
 // construction, yarn, loom, process and weight stay in data/specs.json for trade use and are never shown in the shop.
-const SPEC_KEYS = ['fibre', 'blend', 'weave', 'width', 'length', 'makes', 'care'];
+const SPEC_KEYS = ['fibre', 'weave', 'width', 'length', 'care'];
 
 /* ---------- check the data, so a typo never reaches the live shop ---------- */
 const problems = [];
@@ -247,8 +247,8 @@ products.forEach(p => {
   const free = products.filter(x => x !== p && x.status === 'available');
   const more = [...free.filter(x => x.quality === p.quality).slice(0, 2), ...free.filter(x => x.quality !== p.quality)].concat(free.filter(x => x.quality === p.quality).slice(2)).slice(0, 4);
   const sp = specOf(p), length = p.length_m ? p.length_m + ' m' : sp.length;
-  const fabric = sp.fibre ? (sp.blend ? `${sp.fibre}: ${sp.blend}` : sp.fibre) : '';
-  const rows = [fabric ? ['Fabric', fabric] : null, sp.weave ? ['Weave', sp.weave] : null, p.finish ? ['Finish', p.finish] : null, ['Colour', p.colour], sp.width ? ['Width', sp.width] : null, length ? ['Piece length', length] : null, sp.makes ? ['One piece makes', sp.makes] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
+  const fabric = sp.fibre || '';
+  const rows = [fabric ? ['Fabric', fabric] : null, sp.weave ? ['Weave', sp.weave] : null, p.finish ? ['Finish', p.finish] : null, ['Colour', p.colour], sp.width ? ['Width', sp.width] : null, length ? ['Piece length', length] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
   const care = sp.care ? sp.care.split(/\s*[;\n]\s*/).filter(Boolean) : [];
   const material = sp.blend && sp.fibre ? `${sp.fibre}, ${sp.blend}` : sp.fibre || about(p.quality).material;
   page({
