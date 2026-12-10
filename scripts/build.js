@@ -220,7 +220,24 @@ ${body}
 </html>`);
 }
 
-const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager })}${p.images[1] ? img(p.images[1], '', { cls: 'alt' }) : ''}<span class="badge" data-status="${p.slug}">${label[p.status]}</span></span><span class="t">${esc(p.title)}</span><span class="p" data-price="${p.slug}">${money(p.price_pkr)}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span></a></li>`;
+const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager })}${p.images[1] ? img(p.images[1], '', { cls: 'alt' }) : ''}<span class="badge" data-status="${p.slug}">${label[p.status]}</span></span><span class="t">${esc(p.title)}</span><span class="p" data-price="${p.slug}">${money(p.price_pkr)}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span>${BSP_ON && p.status === 'available' ? '<span class="tl">Unstitched or tailored to you</span>' : ''}</a></li>`;
+
+/* ---------- bespoke tailoring on a product page ---------- */
+// Every piece that can be reserved can also be stitched to the customer's measurements (ENZO Bespoke). The customer picks
+// unstitched or one of the two tailoring packages here; a package opens the bespoke order in My account with this fabric
+// and package already chosen (account.js reads #bespoke/new_<slug>_<package>). Prices come from the admin panel export.
+const BSP = S.bespoke || null;
+const BSP_ON = ACCOUNTS && !(BSP && BSP.enabled === false);
+const PKG = { standard: { name: 'Standard tailoring', line: 'Stitched to your own measurements.' }, designer: { name: 'Designer tailoring', line: 'Your measurements, with your choice of collar and cuff.' } };
+const makeOptions = p => {
+  if (!BSP_ON || p.status !== 'available') return '';
+  const opt = (k, title, line, price, extra = '', inc = []) => `<label class="mk"><input type="radio" name="make" value="${k}"${k === 'piece' ? ' checked' : ''}><span class="mk-dot" aria-hidden="true"></span><span class="mk-b"><b>${title}</b><span>${line}</span>${inc.length ? `<ul class="mk-inc">${inc.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</span><span class="mk-p">${price}${extra}</span></label>`;
+  const tail = k => BSP ? Number(BSP[k + '_price']) || 0 : 0;
+  const pk = k => opt(k, PKG[k].name, PKG[k].line,
+    tail(k) ? `<span data-bsp-total="${p.slug}" data-tail="${tail(k)}">${money(p.price_pkr + tail(k))}</span>` : 'Priced at checkout',
+    tail(k) ? `<small>fabric + ${money(tail(k))} tailoring</small>` : '', BSP ? (BSP[k + '_includes'] || []) : []);
+  return `<fieldset class="make"><legend>How would you like it?</legend>${opt('piece', 'Unstitched piece', `${p.length_m || 4} m, ready for your own tailor.`, `<span data-price="${p.slug}">${money(p.price_pkr)}</span>`)}${pk('standard')}${pk('designer')}</fieldset>`;
+};
 
 /* ---------- home ---------- */
 // The editorial picture: the AI-generated model still (static/img/editorial.webp, ENZO-W2-SHOT-010) when it is in the repo,
@@ -274,8 +291,8 @@ products.forEach(p => {
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>${care.length ? `<div class="care"><h2>Care</h2><ul>${care.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
-<button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
-${p.status === 'available' ? '' : `<a class="btn notify" href="${esc(wa(`Hi ENZO, please message me when ${p.title} (${p.code}) is back in stock.`))}" target="_blank" rel="noopener">Message me when it's back</a>`}<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>${ACCOUNTS ? `<p class="save-l"><a href="/account/save/?slug=${p.slug}">Save to my collection</a>${S.bespoke && S.bespoke.enabled === false ? '' : ` · <a href="/bespoke/">Have it stitched to your measurements</a>`}</p>` : ''}
+${makeOptions(p)}<div class="buy-go"><button type="button" class="btn" data-add="${p.slug}" data-go="piece"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>${BSP_ON && p.status === 'available' ? ['standard', 'designer'].map(k => `<a class="btn" data-go="${k}" data-bsp="${p.slug}" href="/account/#bespoke/new_${p.slug}_${k}">${k === 'designer' ? 'Continue to design and measurements' : 'Continue to measurements'}</a>`).join('') : ''}</div>
+${p.status === 'available' ? '' : `<a class="btn notify" href="${esc(wa(`Hi ENZO, please message me when ${p.title} (${p.code}) is back in stock.`))}" target="_blank" rel="noopener">Message me when it's back</a>`}<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>${ACCOUNTS ? `<p class="save-l"><a href="/account/save/?slug=${p.slug}">Save to my collection</a>${BSP_ON && p.status !== 'available' ? ` · <a href="/bespoke/">About ENZO Bespoke</a>` : BSP_ON ? ` · <a href="/bespoke/">How bespoke tailoring works</a>` : ''}</p>` : ''}
 <p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
 <div class="sticky-buy" data-sticky="${p.slug}" hidden><span><b>${esc(p.title)}</b><span data-price="${p.slug}">${money(p.price_pkr)}</span></span><button type="button" class="btn" data-sticky-add>Reserve</button></div>
 <section class="wrap sec"><div class="sec-h"><h2 class="h">More fabric</h2><a href="/collections/all/">Shop all</a></div><ul class="row">${more.map(x => card(x)).join('')}</ul></section>`
@@ -326,12 +343,14 @@ if (ACCOUNTS) {
   page({
     url: '/bespoke/', title: 'Bespoke Shalwar Kameez Tailoring', desc: `ENZO Bespoke: choose ENZO fabric and have your shalwar kameez stitched to your own measurements in Lahore.${B ? ` Tailoring from ${money(Math.min(B.standard_price, B.designer_price))} a suit.` : ''}`,
     schema: B ? [{ '@context': 'https://schema.org', '@type': 'Service', name: 'ENZO Bespoke tailoring', serviceType: 'Custom shalwar kameez tailoring', provider: { '@id': S.site + '/#store' }, areaServed: 'PK', offers: [['standard', 'Standard custom tailoring'], ['designer', 'Designer custom tailoring']].map(([k, n]) => ({ '@type': 'Offer', name: n, price: B[k + '_price'], priceCurrency: 'PKR' })) }] : [],
-    body: `<section class="wrap sec bsp"><p class="eyebrow">ENZO Bespoke</p><h1 class="h big-h">Your fabric. Your measurements.</h1>
-<p class="intro">Choose an ENZO fabric and we stitch your shalwar kameez to your own measurements. Save your measurements once, then order again in a few taps.</p>
-${B && B.enabled === false ? '<p class="note">Bespoke orders are paused for now. Message us on WhatsApp for stitching.</p>' : `<div class="pk2">${pk('standard', 'Standard custom tailoring', 'Package A')}${pk('designer', 'Designer custom tailoring', 'Package B')}</div>
-<a class="btn" href="/account/#bespoke/new">Start a bespoke order</a><a class="btn ghost" href="/account/register/?next=${encodeURIComponent('/account/#bespoke/new')}">Create an account first</a>`}
+    body: `<section class="bsp-hero" data-enter><div class="wrap bsp-g"><div><p class="ed-k">ENZO Bespoke</p><h1 class="ed-h"><span class="ed-l">Your fabric.</span> <span class="ed-l">Your measurements.</span></h1>
+<p class="ed-lead">Choose an ENZO fabric and we stitch your shalwar kameez to your own measurements in Lahore. Save your measurements once, then order again in a few taps.</p>
+${B && B.enabled === false ? '<p class="note">Bespoke orders are paused for now. Message us on WhatsApp for stitching.</p>' : `<div class="ed-a"><a class="btn" href="#tailor">Choose a fabric</a><a class="btn ghost" href="/account/#bespoke/new">Start from my account</a></div>`}</div>
+<figure class="ed-m"><img src="${fp('/images/products/moses-black/1.webp')}" alt="Model in a black shalwar kameez of Moses fabric, in a brick courtyard (AI-generated photo)" width="1440" height="1800" fetchpriority="high"></figure></div></section>
+<section class="wrap sec bsp">${B && B.enabled === false ? '' : `<h2 class="h">Two ways to have it made</h2><div class="pk2">${pk('standard', 'Standard custom tailoring', 'Package A')}${pk('designer', 'Designer custom tailoring', 'Package B')}</div>`}
 <ol class="bsp-steps">${steps.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ol>
-<p class="note">Your measurements are private to your account. Each order keeps its own copy, so it is stitched exactly as you sent it.</p></section>`
+<p class="note">Your measurements are private to your account. Each order keeps its own copy, so it is stitched exactly as you sent it.</p></section>
+${B && B.enabled === false ? '' : `<section class="wrap sec" id="tailor"><div class="sec-h"><div><h2 class="h">Choose a fabric to tailor</h2><p class="sec-intro">Every piece in stock can be stitched. Open one and choose Standard or Designer tailoring.</p></div></div><ul class="grid4">${products.filter(p => p.status === 'available').map((p, i) => card(p, i < 2)).join('')}</ul></section>`}`
   });
 }
 

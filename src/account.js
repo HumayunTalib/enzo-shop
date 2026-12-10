@@ -166,6 +166,10 @@ async function pageHome() {
 }
 
 function route() {
+  // a bespoke choice made on a product page before signing in or registering (kept for an hour)
+  if (!location.hash || location.hash === '#overview') {
+    try { const i = JSON.parse(sessionStorage.getItem('enzo-bespoke') || 'null'); if (i && Date.now() - i.at < 36e5 && /^[a-z0-9-]+$/.test(i.fabric)) { history.replaceState(null, '', `#bespoke/new_${i.fabric}_${i.package}`); } } catch (x) { /* ignore */ }
+  }
   const [sec, arg] = (location.hash.slice(1) || 'overview').split('/');
   $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === sec));
   const v = $('#view');
@@ -303,7 +307,18 @@ async function editProfile(id, after) {
 }
 
 /* ---------- ENZO Bespoke ---------- */
+// #bespoke/new_<fabric slug>_<standard|designer>: started from a product page, so the fabric and package are already chosen
+function startFrom(fabric, pkg) {
+  Object.keys(W).forEach(k => delete W[k]);
+  W.fabric = fabric; if (pkg === 'standard' || pkg === 'designer') W.package = pkg;
+  W.step = W.package ? 3 : 2; W.from = fabric;
+  try { sessionStorage.removeItem('enzo-bespoke'); } catch (x) { /* nothing to clear */ }
+  history.replaceState(null, '', '#bespoke/new');
+  return wizard();
+}
 async function bespoke(arg) {
+  const m = /^new_([a-z0-9-]+)_(standard|designer)$/.exec(arg || '');
+  if (m) return startFrom(m[1], m[2]);
   if (arg === 'new') return wizard();
   if (arg) return bespokeOrder(arg);
   const [list, c] = await Promise.all([A.api('/bespoke/orders'), catalogue()]);
@@ -348,7 +363,8 @@ async function wizard() {
   const nav = `<ol class="wz-steps">${steps.map((s, i) => `<li class="${i + 1 < W.step ? 'done' : i + 1 === W.step ? 'now' : ''}">${s}</li>`).join('')}</ol>`;
   const fab = c.fabrics.find(f => f.slug === W.fabric), prof = profiles.find(p => p.id === W.profile);
   const foot = (ok, label = 'Continue') => `<div class="wz-foot">${W.step > 1 ? '<button type="button" class="btn ghost" data-back>Back</button>' : ''}<button type="button" class="btn" data-next${ok ? '' : ' disabled'}>${label}</button></div>`;
-  let html = `<header class="acct-h"><a class="back" href="#bespoke">← Bespoke</a><h1 class="h big-h">New bespoke order</h1></header>${nav}`;
+  const picked = fab && W.from === fab.slug ? `<div class="wz-from">${fab.image ? `<img src="${esc(fab.image)}" alt="" width="64" height="80">` : `<i style="background:${esc(fab.colour_hex)}"></i>`}<span><small>Your fabric</small><b>${esc(fab.title)}</b>${money(fab.price)} a piece${W.package ? ` · ${W.package === 'designer' ? 'Designer' : 'Standard'} tailoring ${money(c[W.package + '_price'])} a suit` : ''}</span><a href="/products/${esc(fab.slug)}/">Change</a></div>` : '';
+  let html = `<header class="acct-h"><a class="back" href="#bespoke">← Bespoke</a><h1 class="h big-h">New bespoke order</h1></header>${picked}${nav}`;
   if (stepName === 'Fabric') {
     html += `<h2 class="h">1. Choose your fabric</h2><p class="muted">One 4 m piece makes one shalwar kameez. Only fabric in stock is shown.</p>
       <ul class="fab">${c.fabrics.map(f => `<li><label class="${W.fabric === f.slug ? 'on' : ''}"><input type="radio" name="fab" value="${esc(f.slug)}"${W.fabric === f.slug ? ' checked' : ''}>${f.image ? `<img src="${esc(f.image)}" alt="" loading="lazy" width="160" height="200">` : `<i style="background:${esc(f.colour_hex)}"></i>`}<b>${esc(f.title)}</b><span>${esc(f.article)} · ${esc(f.colour)}${f.grade ? ' · Grade ' + esc(f.grade) : ''}</span><span>${money(f.price)} a piece · ${f.max} in stock</span></label></li>`).join('') || '<li class="muted">No fabric is in stock for bespoke right now.</li>'}</ul>${foot(!!fab)}`;

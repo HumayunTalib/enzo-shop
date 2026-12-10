@@ -118,6 +118,8 @@
       if (!add || p.slug !== add.getAttribute('data-add')) return;
       var byMetre = live && p.price_per_m && p.max_m >= 1, piece = p.status === 'available' && (!live || p.max > 0);
       add.disabled = !piece && !byMetre; add.textContent = add.disabled ? LABEL[p.status] : 'Reserve this piece';
+      var mk = $('.make'); if (mk && !piece) { mk.hidden = true; $$('a[data-go]').forEach(function (a) { a.remove(); }); var pc = $('input[name="make"][value="piece"]'); if (pc) pc.checked = true; }
+      $$('[data-bsp-total="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price + Number(e.getAttribute('data-tail'))); });
       if (byMetre && !$('#metres')) {
         add.insertAdjacentHTML('beforebegin', '<fieldset class="units"><legend>Buy</legend>' + (piece ? '<label><input type="radio" name="unit" value="piece" checked> Whole piece, ' + money(p.price) + '</label>' : '') +
           '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>Metres<input id="metres" type="number" min="1" max="' + p.max_m + '" step="0.5" value="2.5" inputmode="decimal"></label></fieldset>');
@@ -143,11 +145,25 @@
     new MutationObserver(function () { if (e.textContent.trim()) { e.classList.remove('is-shaking'); void e.offsetWidth; e.classList.add('is-shaking'); } }).observe(e, { childList: true, characterData: true, subtree: true });
   });
 
+  /* bespoke tailoring from a product page: remember the piece and package for the sign-in or register detour */
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-bsp]');
+    if (!a) return;
+    try { sessionStorage.setItem('enzo-bespoke', JSON.stringify({ fabric: a.getAttribute('data-bsp'), package: a.getAttribute('data-go'), at: Date.now() })); } catch (x) { /* private mode: the link itself still carries the choice */ }
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.name !== 'make') return;
+    var b = $('[data-sticky-add]'); if (b) b.textContent = e.target.value === 'piece' ? 'Reserve' : 'Continue';
+  });
+
   /* sticky Reserve bar on phones: shows once the main button scrolls away, only while the piece can be reserved */
   var sticky = $('[data-sticky]'), mainAdd = $('[data-add]');
   if (sticky && mainAdd && 'IntersectionObserver' in window) {
     new IntersectionObserver(function (es) { var off = !es[0].isIntersecting && es[0].boundingClientRect.top < 0; sticky.hidden = !off || mainAdd.disabled; document.body.classList.toggle('has-sticky', !sticky.hidden); }).observe(mainAdd);
-    $('[data-sticky-add]', sticky).addEventListener('click', function () { mainAdd.click(); });
+    $('[data-sticky-add]', sticky).addEventListener('click', function () {
+      var k = $('input[name="make"]:checked'), go = k && k.value !== 'piece' && $('[data-go="' + k.value + '"]');
+      if (go) go.click(); else mainAdd.click();
+    });
   }
 
   /* menu: mark the page you are on */
