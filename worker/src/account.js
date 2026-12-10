@@ -4,6 +4,7 @@
    prices, totals, statuses, roles or membership. */
 import { Bad, json, text, longText, body, sha, salt, money, notifyStmt, tooMany, catalogue } from './lib.js';
 import { verifyIdToken } from './firebase.js';
+import { customerRewards, membershipSettings } from './rewards.js';
 import M from '../../data/measurements.json';
 
 export const CATEGORIES = { individual: 'Individual', retailer: 'Retailer', wholesaler: 'Wholesaler', manufacturer: 'Garment manufacturer', other: 'Other' };
@@ -140,6 +141,7 @@ export async function accountApi(req, env, path) {
     return json({ exists: true, account: await accountOut(env, a.id) });
   }
   const me = need(acc);
+  if (path.startsWith('/api/account/rewards')) { const r = await customerRewards(req, env, path, m, me, body); if (r) return r; }
 
   if (path === '/api/account/profile' && m === 'PUT') {
     const f = profileInput(await body(req, 4000), tok);

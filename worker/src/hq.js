@@ -4,6 +4,7 @@
 import { Bad, json, text, longText, int, body, csv, esc, money, auditStmt, need, can, getSettings } from './lib.js';
 import { CATEGORIES, T_STATUS, FIELDS, designs, bespokeSettings, cleanMeasurements, checkoutSettings } from './account.js';
 import { saveImage } from './admin.js';
+import { hqRewards, membershipSettings } from './rewards.js';
 import M from '../../data/measurements.json';
 
 const FLOW = ['received', 'verifying', 'allocated', 'cutting', 'stitching', 'qc', 'ready', 'dispatched', 'delivered'];
@@ -63,12 +64,15 @@ export async function hqApi(req, env, route, m, user) {
         DB.prepare('SELECT list, slug, created_at FROM saved_items WHERE account_id = ? ORDER BY created_at DESC LIMIT 100').bind(id),
         DB.prepare('SELECT at, points, reason, user FROM points_ledger WHERE account_id = ? ORDER BY id DESC LIMIT 50').bind(id)
       ]);
+      let vouchers = [];
+      try { vouchers = (await DB.prepare('SELECT id, code, kind, name, partner_code, value_pkr, cost_points, status, order_ref, issued_at, expires_at FROM vouchers WHERE account_id = ? ORDER BY id DESC LIMIT 50').bind(id).all()).results; } catch { vouchers = []; }
+      const MS = await membershipSettings(env);
       if (seeM) await A('Viewed measurements', 'account', id, who).run();
       return json({
         account: { ...a, category_label: CATEGORIES[a.category] }, addresses: addr.results, orders: orders.results,
         bespoke: bsp.results.map(o => ({ ...o, fabric: JSON.parse(o.fabric), status_label: T_STATUS[o.status] })),
         profiles: profs.results.map(p => ({ id: p.id, name: p.name, method: p.method, unit: p.unit, fit: p.fit, complete: !!p.complete, updated_at: p.updated_at, ...(seeM ? { vals: JSON.parse(p.vals), prefs: JSON.parse(p.prefs) } : {}) })),
-        measurements_hidden: !seeM, events: ev.results, saved: saved.results, points: pts.results,
+        measurements_hidden: !seeM, events: ev.results, saved: saved.results, points: pts.results, vouchers, tiers: MS.tiers,
         can: { manage: can(user, 'accounts.manage'), membership: can(user, 'membership') }, categories: CATEGORIES, reset_ready: !!env.FIREBASE_API_KEY
       });
     }
@@ -129,14 +133,16 @@ export async function hqApi(req, env, route, m, user) {
     }
     if (act === 'points') {
       need(user, 'membership');
-      const pts = int(b.points, -1000000, 1000000), reason = text(b.reason, 160);
-      if (!pts || reason.length < 3) throw new Bad(400, 'Enter the points (use a minus for a deduction) and a reason.');
-      if (a.points + pts < 0) throw new Bad(400, 'Points cannot go below zero.');
+      const pts = b.points === '' || b.points == null ? 0 : int(b.points, -1000000, 1000000), reason = text(b.reason, 160);
       const tier = b.tier !== undefined ? text(b.tier, 30) : a.tier;
+      if (tier && !(await membershipSettings(env)).tiers.some(t => t.key === tier)) throw new Bad(400, 'Choose a tier from the list. Add tiers in Membership first.');
+      if (!pts && tier === a.tier) throw new Bad(400, 'Change the tier, or enter points to add or take away.');
+      if (reason.length < 3) throw new Bad(400, 'Give a reason (kept in the points history).');
+      if (a.points + pts < 0) throw new Bad(400, 'Points cannot go below zero.');
       await DB.batch([
-        DB.prepare('INSERT INTO points_ledger (account_id, points, reason, user) VALUES (?, ?, ?, ?)').bind(id, pts, reason, user.username),
+        ...(pts ? [DB.prepare('INSERT INTO points_ledger (account_id, points, reason, user) VALUES (?, ?, ?, ?)').bind(id, pts, reason, user.username)] : []),
         DB.prepare('UPDATE accounts SET points = points + ?, tier = ? WHERE id = ?').bind(pts, tier, id),
-        A('Changed loyalty points', 'account', id, `${who}: ${pts > 0 ? '+' : ''}${pts} (${reason})${tier !== a.tier ? `, tier ${a.tier || 'none'} → ${tier || 'none'}` : ''}`)
+        A(pts ? 'Changed loyalty points' : 'Changed membership tier', 'account', id, `${who}: ${pts > 0 ? '+' : ''}${pts} (${reason})${tier !== a.tier ? `, tier ${a.tier || 'none'} → ${tier || 'none'}` : ''}`)
       ]);
       return json({ ok: true });
     }
@@ -322,14 +328,16 @@ export async function hqApi(req, env, route, m, user) {
     return json({ ok: true });
   }
 
+  /* ================= membership: rewards and vouchers ================= */
+  if (route.startsWith('/rewards') || route.startsWith('/vouchers/')) { const r = await hqRewards(req, env, route, m, user, { need, can, A, body }); if (r) return r; }
   /* ================= membership foundation ================= */
   if (route === '/membership' && m === 'GET') { need(user, 'accounts'); const r = await DB.prepare("SELECT value FROM settings WHERE key = 'membership'").first(); return json({ settings: r ? JSON.parse(r.value) : { enabled: false, tiers: [] }, can: can(user, 'membership') }); }
   if (route === '/membership' && m === 'PUT') {
     need(user, 'membership');
     const b = await body(req);
     const tiers = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 8).map(t => ({ key: text(t.name, 30).toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: text(t.name, 30), benefits: text(t.benefits, 200) })).filter(t => t.name);
-    const S = { enabled: !!b.enabled && tiers.length > 0, tiers };
-    await DB.batch([DB.prepare("INSERT INTO settings (key, value) VALUES ('membership', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(S)), A('Changed membership settings', 'settings', 'membership', `${S.enabled ? 'on' : 'off'}, tiers: ${tiers.map(t => t.name).join(', ') || 'none'}`)]);
+    const S = { enabled: !!b.enabled, tiers, points_per_100_pkr: Math.max(0, Math.min(100, Number(b.points_per_100_pkr) || 0)) };
+    await DB.batch([DB.prepare("INSERT INTO settings (key, value) VALUES ('membership', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(S)), A('Changed membership settings', 'settings', 'membership', `${S.enabled ? 'on' : 'off'}, ${S.points_per_100_pkr} points per Rs 100, tiers: ${tiers.map(t => t.name).join(', ') || 'none'}`)]);
     return json({ ok: true });
   }
 

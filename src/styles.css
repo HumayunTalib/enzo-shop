@@ -428,3 +428,12 @@ body.has-sticky .foot { padding-bottom: 96px; }
 @media (min-width: 900px) { .sticky-buy { display: none !important; } body.has-sticky .foot { padding-bottom: 24px; } }
 #menu a[aria-current] { color: theme('colors.navy'); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
 @media (prefers-reduced-motion: reduce) { .sticky-buy { animation: none; } }
+
+/* membership: rewards and vouchers */
+.rws { display: grid; gap: 10px; margin-top: 12px; }
+.rw, .vc { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; border: 1px solid theme('colors.line'); padding: 14px 16px; background: #fff; }
+.rw > div:first-child, .vc > div { display: grid; gap: 3px; min-width: 0; flex: 1 1 220px; }
+.rw span, .vc span { font-size: 14px; color: theme('colors.slate'); }
+.rw-buy { display: flex; align-items: center; gap: 12px; } .rw-buy .btn { width: auto; min-height: 44px; margin: 0; padding: 8px 18px; }
+.vc-code { font: 700 17px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; padding: 10px 12px; border: 2px dashed theme('colors.navy'); color: theme('colors.navy'); user-select: all; }
+.vc-used, .vc-cancelled, .vc-expired { opacity: .6; } .vc-used .vc-code, .vc-cancelled .vc-code, .vc-expired .vc-code { text-decoration: line-through; border-style: solid; }

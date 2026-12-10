@@ -5,7 +5,7 @@ import adminJs from './admin/app.ui.js';
 import adminCss from './admin/app.ui.css';
 import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES } from './lib.js';
 import { adminApi, PRINT_JS } from './admin.js';
-import { accountApi, orderAccount, checkoutSettings, bespokeSettings } from './account.js';
+import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import hqJs from './admin/hq.ui.js';
 
@@ -45,7 +45,8 @@ async function publicApi(req, env, path) {
     // discount codes are checked here without placing an order, so limit guesses per connection
     let limited = false;
     if (text(b.code, 30) && await tooMany(env, req, 'code', 20, 60) === true) { b.code = ''; limited = true; }
-    const q = await quote(env, b);
+    const q = await quote(env, b, String(b.code || '').toUpperCase().startsWith('EV-') ? await accountIdFor(req, env) : null);
+    delete q.voucher;
     if (limited) q.code_error = 'Too many code attempts. Try again in an hour.';
     delete q.settings;
     q.lines = q.lines.map(({ unit_cost, grade, article, category, ...l }) => l);   // costs stay private
@@ -81,7 +82,8 @@ async function placeOrder(req, env) {
   if (C.require_account && !who.id) return json({ error: who.reason === 'suspended' ? 'This account is suspended. Message us on WhatsApp.' : 'Sign in or create your ENZO account to reserve.', need: who.reason === 'suspended' ? 'suspended' : 'account' }, who.reason === 'suspended' ? 403 : 401);
   if (C.require_account && C.require_verified && !who.verified) return json({ error: 'Confirm your email first: open the link we emailed you.', need: 'verify' }, 403);
   if (await tooMany(env, req, 'order', 8, 60) === true) throw new Bad(429, 'Too many orders from this connection. Message us on WhatsApp instead.');
-  const q = await quote(env, b);
+  const q = await quote(env, b, who.id || null);
+  if (q.voucher && q.voucher.account_id !== who.id) throw new Bad(401, 'Sign in to the ENZO account that holds this voucher to use it.');
   if (q.unavailable.length) return json({ error: 'Some pieces in your bag are no longer available.', unavailable: q.unavailable }, 409);
   if (b.code && !q.code) throw new Bad(400, q.code_error || 'That code is not valid.');
   const S = q.settings, hold = Number(S.hold_hours) || 24;
@@ -110,7 +112,11 @@ async function placeOrder(req, env) {
     DB.prepare(`INSERT INTO order_events (order_id, text, user) VALUES (${OID}, 'Placed on the website', 'website')`).bind(ref),
     notifyStmt(env, 'order', `New order ${ref}`, `${name}, ${city}: ${money(q.total)}`, `#/orders?q=${ref}`)
   );
-  if (q.code) stmts.push(DB.prepare('UPDATE discounts SET used = used + 1 WHERE code = ?').bind(q.code));
+  if (q.voucher) stmts.push(   // voucher_uses has the code as its key, so the same voucher can never pay for two orders
+    DB.prepare('INSERT INTO voucher_uses (code, order_ref) VALUES (?, ?)').bind(q.voucher.code, ref),
+    DB.prepare("UPDATE vouchers SET status = 'used', used_at = datetime('now'), order_ref = ? WHERE code = ? AND status = 'issued'").bind(ref, q.voucher.code)
+  );
+  else if (q.code) stmts.push(DB.prepare('UPDATE discounts SET used = used + 1 WHERE code = ?').bind(q.code));
   if (accountId && !who.phone) stmts.push(DB.prepare("UPDATE accounts SET phone = ?, updated_at = datetime('now') WHERE id = ? AND phone = ''").bind(phone, accountId));
   try { await DB.batch(stmts); }
   catch (e) {

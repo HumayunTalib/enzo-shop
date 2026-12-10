@@ -262,7 +262,7 @@ page({
 <form id="reserve" hidden novalidate><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>City<input name="city" autocomplete="address-level2" maxlength="60" required></label>
 <fieldset><legend>How will you get it?</legend><label><input type="radio" name="get" value="Delivery" checked> Delivery</label><label><input type="radio" name="get" value="Pickup"> Pickup in Lahore</label></fieldset>
 <label data-address>Delivery address <span class="muted">(optional)</span><textarea name="address" autocomplete="street-address" maxlength="400" rows="2"></textarea></label>
-<div class="code" data-live hidden><label>Discount code<input name="code" autocomplete="off" maxlength="30"></label><button type="button" class="btn ghost" data-apply>Apply</button></div>
+<div class="code" data-live hidden><label>Voucher or discount code<input name="code" autocomplete="off" maxlength="30"></label><button type="button" class="btn ghost" data-apply>Apply</button></div>
 <div data-quote aria-live="polite"></div>
 <p class="err" role="alert"></p><button type="submit" class="btn">Reserve on WhatsApp</button><p class="note">This opens WhatsApp with your request filled in. Press send there so we receive it.</p></form></div><noscript>Please <a href="https://wa.me/${S.whatsapp}">message us on WhatsApp</a> to reserve.</noscript></section>`
 });

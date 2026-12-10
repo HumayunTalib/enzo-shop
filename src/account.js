@@ -225,10 +225,32 @@ async function saved() {
 }
 
 async function membership() {
-  const d = await A.api('/overview');
+  const d = await A.api('/rewards');
+  if (!d.enabled) { view(`<header class="acct-h"><h1 class="h big-h">Membership</h1></header><p class="intro">ENZO membership is being prepared. Every order you place while signed in already counts towards it.</p>`); return; }
+  const date = t => new Date(t.replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const STATUS = { issued: 'Ready to use', used: 'Used', cancelled: 'Cancelled', expired: 'Expired' };
+  const reward = r => {
+    const short = d.points < r.cost_points, out = r.kind === 'partner' && !r.left;
+    return `<li class="rw"><div><b>${esc(r.name)}</b><span>${r.kind === 'enzo' ? `${money(r.value_pkr)} off ENZO fabric${r.min_total ? ` on a bag of ${money(r.min_total)} or more` : ''}` : `From ${esc(r.partner)}`}. Valid ${r.valid_days} days.</span>${r.terms ? `<span>${esc(r.terms)}</span>` : ''}</div>
+      <div class="rw-buy"><b>${r.cost_points.toLocaleString('en-US')} points</b><button type="button" class="btn${short || out ? ' ghost' : ''}" data-redeem="${r.id}"${short || out ? ' disabled' : ''}>${out ? 'Out of stock' : short ? `${(r.cost_points - d.points).toLocaleString('en-US')} more points` : 'Get voucher'}</button></div></li>`;
+  };
+  const voucher = v => `<li class="vc vc-${v.status}"><div><b>${esc(v.name)}</b><span>${STATUS[v.status]}${v.status === 'issued' ? ` until ${date(v.expires_at)}` : v.order_ref ? ` on ${esc(v.order_ref)}` : ''}</span>
+      ${v.status === 'issued' ? (v.kind === 'enzo' ? `<span>Enter this code in the code box when you reserve.</span>` : `<span>Show or enter this code at ${esc(v.partner)}.</span>`) : ''}</div>
+      <code class="vc-code">${esc(v.kind === 'partner' ? v.partner_code : v.code)}</code></li>`;
   view(`<header class="acct-h"><h1 class="h big-h">Membership</h1></header>
-    ${d.membership.enabled ? `<div class="idcard"><span>Your tier</span><b>${esc(d.membership.tier ? d.membership.tier.name : 'Member')}</b><span>${d.membership.points} points</span></div>${d.membership.tier && d.membership.tier.benefits ? `<p>${esc(d.membership.tier.benefits)}</p>` : ''}`
-      : '<p class="intro">ENZO membership is being prepared. Every order you place while signed in already counts towards it.</p>'}`);
+    <div class="idcard"><span>${d.tier ? esc(d.tier.name) : 'Your points'}</span><b>${d.points.toLocaleString('en-US')} points</b>${d.points_per_100_pkr ? `<span>You earn ${d.points_per_100_pkr} points for every PKR 100 you spend on fabric, added when your order is delivered.</span>` : ''}</div>
+    ${d.tier && d.tier.benefits ? `<p>${esc(d.tier.benefits)}</p>` : ''}
+    <section class="blk"><h2 class="h">Spend your points</h2>${d.rewards.length ? `<ul class="rws">${d.rewards.map(reward).join('')}</ul>` : '<p class="muted">Rewards are on their way.</p>'}<p class="err" role="alert"></p></section>
+    <section class="blk"><h2 class="h">My vouchers</h2>${d.vouchers.length ? `<ul class="rws">${d.vouchers.map(voucher).join('')}</ul>` : '<p class="muted">Vouchers you get with points show here.</p>'}</section>`);
+  document.querySelectorAll('[data-redeem]').forEach(b => {
+    b.onclick = async () => {
+      const r = d.rewards.find(x => String(x.id) === b.dataset.redeem), err = document.querySelector('#view .err');
+      if (!confirm(`Spend ${r.cost_points} points on "${r.name}"?`)) return;
+      b.disabled = true; err.textContent = '';
+      try { await A.api('/rewards/redeem', { method: 'POST', body: { reward_id: r.id } }); await membership(); }
+      catch (e) { err.textContent = A.words(e); b.disabled = false; }
+    };
+  });
 }
 
 /* ---------- measurements ---------- */

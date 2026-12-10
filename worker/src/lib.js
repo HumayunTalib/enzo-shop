@@ -185,7 +185,7 @@ export async function stockAlerts(env, ids) {
 export const MAX_PIECES = 10;
 
 /* ---------- price a bag: used for the live total and again when the order is placed ---------- */
-export async function quote(env, b) {
+export async function quote(env, b, accountId = null) {
   const S = await getSettings(env);
   const want = new Map();
   for (const i of (Array.isArray(b.items) ? b.items : []).slice(0, 30)) {
@@ -213,7 +213,18 @@ export async function quote(env, b) {
   }
   const subtotal = lines.reduce((s, l) => s + l.line_total, 0);
   let discount = 0, code = text(b.code, 30).toUpperCase(), codeError = '';
-  if (code) {
+  let voucher = null;
+  if (code.startsWith('EV-')) {
+    // a points voucher: belongs to one ENZO account, works once, money off ENZO products only
+    let v = null;
+    try { v = await env.DB.prepare("SELECT * FROM vouchers WHERE code = ? AND kind = 'enzo'").bind(code).first(); } catch { v = null; }
+    if (!v || v.status === 'cancelled') { codeError = 'That voucher is not valid.'; code = ''; }
+    else if (v.status === 'used') { codeError = 'That voucher has already been used.'; code = ''; }
+    else if (Date.parse(v.expires_at.replace(' ', 'T') + 'Z') < Date.now()) { codeError = 'That voucher has expired.'; code = ''; }
+    else if (accountId && v.account_id !== accountId) { codeError = 'That voucher belongs to another ENZO account.'; code = ''; }
+    else if (subtotal < v.min_total) { codeError = `That voucher needs a total of ${money(v.min_total)} or more.`; code = ''; }
+    else { discount = Math.min(v.value_pkr, subtotal); voucher = { code: v.code, account_id: v.account_id }; }
+  } else if (code) {
     const d = await env.DB.prepare("SELECT * FROM discounts WHERE code = ? AND active = 1 AND (starts_at IS NULL OR starts_at <= datetime('now')) AND (ends_at IS NULL OR ends_at > datetime('now')) AND (max_uses IS NULL OR used < max_uses)").bind(code).first();
     if (!d) { codeError = 'That code is not valid.'; code = ''; }
     else if (subtotal < d.min_total) { codeError = `That code needs a total of ${money(d.min_total)} or more.`; code = ''; }
@@ -230,7 +241,7 @@ export async function quote(env, b) {
     if (fee == null || fee === '') shippingNote = 'Delivery charge confirmed on WhatsApp';
     else { shipping = Number(fee); shippingNote = shipping ? 'Delivery' : 'Free delivery'; }
   }
-  return { lines, unavailable, subtotal, discount, code, code_error: codeError, method, shipping, shipping_note: shippingNote, total: subtotal - discount + shipping, settings: S };
+  return { lines, unavailable, subtotal, discount, code, voucher, code_error: codeError, method, shipping, shipping_note: shippingNote, total: subtotal - discount + shipping, settings: S };
 }
 
 /* Statements that take metres from a product's thaans, oldest first, worked out INSIDE the order's transaction,

@@ -1,6 +1,7 @@
 /* Admin API. Every route checks the signed-in user's role on the server. */
 import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY, SPEC_FIELDS, cleanSpecs } from './lib.js';
 import { dashboard, analytics, analyticsCsv, finance } from './reports.js';
+import { earnStmts, voucherBackStmts } from './rewards.js';
 
 const STATUSES = ['pending', 'confirmed', 'processing', 'ready', 'dispatched', 'delivered', 'cancelled', 'refunded'];
 const OPEN = "('pending', 'confirmed', 'processing', 'ready')";
@@ -384,7 +385,8 @@ export async function adminApi(req, env, route, m, user) {
     if (x[2] === 'status') {
       const st = String(b.status);
       if (!(NEXT[o.status] || []).includes(st)) throw new Bad(409, `An order that is ${LABEL[o.status].toLowerCase()} cannot become ${(LABEL[st] || st).toLowerCase()}.`);
-      await DB.batch([DB.prepare("UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?").bind(st, id), ev(`Status: ${LABEL[st]}`), A('Changed order status', 'order', id, `${o.ref}: ${LABEL[o.status]} → ${LABEL[st]}`)]);
+      const earn = st === 'delivered' ? await earnStmts(env, o, user) : [];
+      await DB.batch([DB.prepare("UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?").bind(st, id), ev(`Status: ${LABEL[st]}`), A('Changed order status', 'order', id, `${o.ref}: ${LABEL[o.status]} → ${LABEL[st]}`), ...earn, ...(earn.length ? [ev('Loyalty points added to the customer account')] : [])]);
       return json({ ok: true });
     }
     if (x[2] === 'pay') {
@@ -439,6 +441,7 @@ export async function adminApi(req, env, route, m, user) {
         DB.prepare("UPDATE orders SET status = 'cancelled', cancel_reason = ?, updated_at = datetime('now') WHERE id = ?").bind(reason, id),
         ...(restock ? await releaseStmts(env, id, user, `Order ${o.ref} cancelled`) : []),
         ...(o.discount_code ? [DB.prepare('UPDATE discounts SET used = MAX(0, used - 1) WHERE code = ?').bind(o.discount_code)] : []),
+        ...voucherBackStmts(env, o),
         DB.prepare('UPDATE customers SET orders = MAX(0, orders - 1) WHERE phone = ?').bind(phoneKey(o.phone)),
         ev(`Cancelled${restock ? ', stock put back on sale' : ''}${reason ? ': ' + reason : ''}`),
         A('Cancelled order', 'order', id, `${o.ref}${reason ? ': ' + reason : ''}`),
