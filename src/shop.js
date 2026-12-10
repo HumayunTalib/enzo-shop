@@ -175,6 +175,21 @@
   /* menu: mark the page you are on */
   $$('#menu a[href]').forEach(function (a) { var h = a.getAttribute('href'); if (h !== '/' && location.pathname.indexOf(h) === 0) a.setAttribute('aria-current', 'page'); });
 
+  /* installable app (PWA): register the service worker and offer an install button in the menu */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+  var inst = $('[data-install]'), deferred = null;
+  var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (inst && !standalone) {
+    addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; inst.hidden = false; });
+    addEventListener('appinstalled', function () { inst.hidden = true; deferred = null; });
+    var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios) inst.hidden = false;   // Safari has no install prompt: show how to add it to the home screen
+    $('button', inst).addEventListener('click', function () {
+      if (deferred) { deferred.prompt(); deferred.userChoice.then(function () { deferred = null; inst.hidden = true; }); }
+      else if (ios) { var m = $('#menu'); if (m.open) m.close(); $('#ios-help').showModal(); }
+    });
+  }
+
   /* reservation */
   if (form) {
     drawBag();

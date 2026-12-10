@@ -175,7 +175,7 @@ ${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" co
 <meta property="og:url" content="${canonical}"><meta property="og:image" content="${S.site}${image}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(full)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${S.site}${image}">
 <meta name="theme-color" content="#0A0A0A">
-<link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/favicon-180.png"><link rel="manifest" href="/site.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/favicon-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ENZO"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>${preload}
 <link rel="stylesheet" href="/styles.css?v=${V}">
 ${[org, ...schema].map(ld).join('\n')}
@@ -201,7 +201,8 @@ ${body}
   </div>
   <p class="wrap copy">© ${new Date().getFullYear()} ENZO Textiles · Trade & bulk fabric: <a href="https://enzolhr.com/">enzolhr.com</a></p>
 </footer>
-<dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(menu)}</ul><ul>${links(company)}</ul></dialog>
+<dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(menu)}</ul><ul>${links(company)}</ul><div class="app-in" data-install hidden><p><b>ENZO app</b>Open the shop from your home screen, full screen.</p><button type="button" class="btn">Install the app</button></div></dialog>
+<dialog class="ios-help" id="ios-help" aria-label="Add ENZO to your home screen"><button type="button" class="ico x" data-close aria-label="Close">${I.close}</button><h2 class="h">Add ENZO to your home screen</h2><ol><li>Tap the Share button at the bottom of Safari.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. ENZO opens from your home screen like an app.</li></ol></dialog>
 <dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Colour or quality" autocomplete="off"><ul class="chips">${links([['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url])])}</ul><div id="results" aria-live="polite"></div></div></dialog>
 <dialog class="drawer right" id="bag" aria-label="Bag"><button type="button" class="ico x" data-close aria-label="Close bag">${I.close}</button><h2 class="h">Your bag</h2><div data-bag></div><a class="btn" href="/bag/" data-bag-go hidden>Reserve</a></dialog>
 </body>
@@ -276,6 +277,7 @@ text('privacy', 'Privacy', 'What this shop does with your details.', '<p>Your ba
 text('terms', 'Terms', 'Terms for reserving and buying fabric.', `<p>A piece is reserved once we confirm it on WhatsApp, and sold once we confirm your payment. If two people ask for the same piece, the first confirmed request gets it.</p><p>Prices are in Pakistani rupees for the whole piece. Pieces are sold whole and not cut, unless the product page offers sale by the metre.</p><p>Shade can vary slightly between dye lots and on different screens. Ask for photos before you pay if the exact shade matters.</p>`);
 text('contact', 'Contact', 'Ask ENZO Textiles about a fabric, colour or order. Message us on WhatsApp, email or Instagram.', `<p>WhatsApp: <a href="https://wa.me/${S.whatsapp}">${S.phone_display}</a></p><p>Email: <a href="mailto:${S.email}">${S.email}</a></p><p>Instagram: <a href="${insta}">@${S.instagram}</a></p>
 <form id="ask" data-live hidden novalidate><h2>Send us a message</h2><label>Name<input name="name" autocomplete="name" maxlength="80" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="03xx xxxxxxx" required></label><label>Fabric you are asking about <span class="muted">(optional)</span><input name="product" maxlength="120"></label><label>Message<textarea name="message" maxlength="1500" rows="4" required></textarea></label><p class="err" role="alert"></p><button class="btn">Send</button><p class="note">We reply on WhatsApp.</p></form>`);
+page({ url: '/offline/', index: false, title: 'You are offline', desc: 'No internet connection.', body: '<section class="wrap sec narrow"><h1 class="h big-h">You are offline</h1><p>This page has not been saved on your phone yet. Pages you opened before still work. Connect to the internet to see current prices and stock, and to reserve.</p><a class="btn" href="/">Try again</a></section>' });
 page({ url: '/404.html', index: false, title: 'Page not found', desc: 'This page does not exist.', body: '<section class="wrap sec narrow"><h1 class="h big-h">Page not found</h1><p>The piece may have been sold or the link is old.</p><a class="btn" href="/collections/all/">Shop all</a></section>' });
 
 /* ---------- customer accounts and ENZO Bespoke ---------- */
@@ -311,6 +313,37 @@ out('/products.json', JSON.stringify(products.map(p => ({ slug: p.slug, code: p.
 out('/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${pages.map(u => `<url><loc>${u.url}</loc>${u.photos.map(i => `<image:image><image:loc>${i}</image:loc></image:image>`).join('')}</url>`).join('\n')}\n</urlset>\n`);
 out('/version.txt', (process.env.DATA_VERSION || 'local') + '\n');
 out('/robots.txt', `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${S.site}/sitemap.xml\n`);
-out('/site.webmanifest', JSON.stringify({ name: 'ENZO Textiles Shop', short_name: 'ENZO', start_url: '/', display: 'browser', background_color: '#ffffff', theme_color: '#0A0A0A', icons: [192, 512].map(n => ({ src: `/img/favicon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) }));
+out('/site.webmanifest', JSON.stringify({
+  id: '/', name: 'ENZO Textiles Shop', short_name: 'ENZO', description: "Men's unstitched fabric from ENZO Textiles, Lahore. Reserve a piece and pay by Raast.",
+  start_url: '/?source=app', scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#0A0A0A', categories: ['shopping'], lang: 'en',
+  icons: [...[192, 512].map(n => ({ src: `/img/favicon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any' })), ...[192, 512].map(n => ({ src: `/img/maskable-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'maskable' }))],
+  shortcuts: [['Shop all fabric', '/collections/all/'], ['My bag', '/bag/'], ...(ACCOUNTS ? [['My account', '/account/']] : []), ['Bespoke tailoring', '/bespoke/']].map(([name, url]) => ({ name, url, icons: [{ src: '/img/favicon-192.png', sizes: '192x192', type: 'image/png' }] }))
+}));
+
+/* Service worker: the shop works as an installed app and shows the last pages seen when offline.
+   It never touches the shop server (/api), the admin (/secure-admin-portal) or account pages (/account, /acct):
+   those always go straight to the network, so no personal data, prices or stock are ever served from a cache. */
+out('/sw.js', `const V = '${V}', CORE = 'enzo-core-' + V, PAGES = 'enzo-pages', ASSETS = 'enzo-assets';
+const PRECACHE = ['/', '/offline/', '/styles.css?v=${V}', '/shop.js?v=${V}', '/fonts/inter.woff2', '/img/logo.webp', '/img/favicon-192.png'];
+const SKIP = path => ['api', 'secure-admin-portal', 'account', 'acct'].includes(path.split('/')[1]);
+self.addEventListener('install', e => { e.waitUntil(caches.open(CORE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('enzo-core-') && k !== CORE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+const trim = async (name, max) => { const c = await caches.open(name), ks = await c.keys(); for (let i = 0; i < ks.length - max; i++) await c.delete(ks[i]); };
+self.addEventListener('fetch', e => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || u.origin !== location.origin || SKIP(u.pathname) || u.pathname === '/products.json') return;
+  if (r.mode === 'navigate') {   // pages: always try the network first, so prices and stock are current
+    e.respondWith(fetch(r).then(res => { if (res.ok) { const copy = res.clone(); caches.open(PAGES).then(c => c.put(r, copy)).then(() => trim(PAGES, 40)); } return res; })
+      .catch(() => caches.match(r).then(hit => hit || caches.match('/offline/'))));
+    return;
+  }
+  if (['css', 'js', 'woff2', 'webp', 'png', 'jpg', 'svg', 'ico', 'vtt'].includes(u.pathname.split('.').pop())) {   // files: from the cache, refreshed in the background
+    e.respondWith(caches.match(r).then(hit => {
+      const net = fetch(r).then(res => { if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(ASSETS).then(c => c.put(r, copy)).then(() => trim(ASSETS, 150)); } return res; });
+      return hit || net;
+    }));
+  }
+});
+`);
 console.log(`Built ${pages.length} pages, ${products.length} products.`);
 if (pending.size) console.log(`Fabric specs not filled in yet (admin > Homepage & content > Fabric specs):\n- ${[...pending].join('\n- ')}`);

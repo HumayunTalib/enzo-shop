@@ -437,3 +437,11 @@ body.has-sticky .foot { padding-bottom: 96px; }
 .rw-buy { display: flex; align-items: center; gap: 12px; } .rw-buy .btn { width: auto; min-height: 44px; margin: 0; padding: 8px 18px; }
 .vc-code { font: 700 17px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; padding: 10px 12px; border: 2px dashed theme('colors.navy'); color: theme('colors.navy'); user-select: all; }
 .vc-used, .vc-cancelled, .vc-expired { opacity: .6; } .vc-used .vc-code, .vc-cancelled .vc-code, .vc-expired .vc-code { text-decoration: line-through; border-style: solid; }
+
+/* installable app */
+.app-in { margin-top: 22px; padding: 16px; background: theme('colors.mist'); border-left: 3px solid theme('colors.navy'); }
+.app-in[hidden] { display: none; }
+.app-in p { font-size: 14px; color: theme('colors.slate'); margin-bottom: 10px; } .app-in b { display: block; color: theme('colors.ink'); font-size: 15px; }
+.ios-help { width: min(420px, 92vw); padding: 56px 22px 24px; margin: auto; }
+.ios-help ol { list-style: decimal; padding-left: 20px; display: grid; gap: 8px; margin-top: 12px; }
+@media (display-mode: standalone) { .announce { padding-top: max(8px, env(safe-area-inset-top)); } }
