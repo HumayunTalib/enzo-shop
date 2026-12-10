@@ -644,3 +644,8 @@ body { background: var(--bg); color: var(--ink); }
 .fab img { border-radius: 10px; }
 .dl.sum { background: var(--paper); border: 1px solid theme('colors.line'); border-radius: 16px; padding: 6px 18px; }
 .dl.sum .tot dd { font-family: var(--font-display); font-size: 24px; }
+
+/* the editorial still (900 x 1336): shown whole, never cropped to the 4:5 frame */
+.ed-m.tall { aspect-ratio: 900 / 1336; }
+.ed-m.tall img { object-position: 50% 50%; }
+@media (min-width: 900px) { .ed-m.tall { max-height: none; width: min(100%, calc((100svh - 140px) * 900 / 1336)); justify-self: end; } }

@@ -243,7 +243,7 @@ const makeOptions = p => {
 // The editorial picture: the AI-generated model still (static/img/editorial.webp, ENZO-W2-SHOT-010) when it is in the repo,
 // else the Moses Navy model photo. Both show the same AI model (ENZO-W2-MDL-01); the shop's notes say the model photos are AI-generated.
 const ED = fs.existsSync(at('static', 'img', 'editorial.webp'))
-  ? { src: '/img/editorial.webp', w: 1040, h: 1123, alt: 'Model in a navy shalwar kameez of Moses fabric, in a brick courtyard in Lahore (AI-generated photo)' }
+  ? { src: '/img/editorial.webp', w: 900, h: 1336, cls: ' tall', alt: 'Model in a navy shalwar kameez of Moses fabric, in a brick courtyard in Lahore (AI-generated photo)' }
   : { src: fp('/images/products/moses-navy/1.webp'), w: 1440, h: 1800, alt: 'Model in a navy shalwar kameez of Moses fabric (AI-generated photo)' };
 const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u : '';
 const heroD = safeImg(S.hero.image) || '/img/hero.webp', heroM = safeImg(S.hero.image_m) || '/img/hero-m.webp';
@@ -258,7 +258,7 @@ page({
 <p class="ed-lead">Shalwar kameez fabric from ENZO Textiles, Lahore, from ${money(Math.min(...products.map(p => p.price_pkr)))} a piece. Reserve online, we confirm the piece is yours, then you pay by ${payBy}.</p>
 <div class="ed-a"><a class="btn" href="/collections/all/">Shop all fabric</a>${ACCOUNTS ? '<a class="btn ghost" href="/bespoke/">Bespoke tailoring</a>' : `<a class="btn ghost" href="${esc(wa('Hi ENZO, I have a question about your fabric.'))}" target="_blank" rel="noopener">Ask on WhatsApp</a>`}</div>
 <ul class="ed-f"><li><b>${products.filter(p => p.status === 'available').length}</b>colours available now</li><li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li></ul></div>
-<figure class="ed-m"><img src="${ED.src}" alt="${esc(ED.alt)}" width="${ED.w}" height="${ED.h}" fetchpriority="high"></figure>
+<figure class="ed-m${ED.cls || ''}"><img src="${ED.src}" alt="${esc(ED.alt)}" width="${ED.w}" height="${ED.h}" fetchpriority="high"></figure>
 </div></section>
 ${qualities.map(q => `<section class="wrap sec coll"><div class="sec-h"><div><h2 class="h">${esc(q.name)}</h2>${about(q.name).intro ? `<p class="sec-intro">${esc(about(q.name).intro)}</p>` : ''}</div><a class="t-learn" href="${q.url}">View all ${q.items.length}<span class="t-learn-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span></a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
 <section class="stmt" data-moment="word-highlight" aria-label="How ENZO sells"><div class="wrap"><p class="stmt-p mo-wh__text">Every piece is sold whole, to one buyer. We confirm on WhatsApp that it is <strong>yours</strong> before you pay, then hold it for ${S.hold_hours} hours while you transfer.</p></div></section>
