@@ -136,29 +136,7 @@
     });
   });
 
-  /* transitions.dev: product card tilt (mouse only, so touch scrolling is untouched) */
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.card').forEach(function (c) {
-    var pic = c.querySelector('.pic'); if (!pic) return;
-    var g = document.createElement('span'); g.className = 't-tilt-glare'; pic.appendChild(g);
-    function reset() { c.classList.remove('is-hover'); pic.classList.remove('is-tilting'); pic.style.setProperty('--tilt-rx', '0deg'); pic.style.setProperty('--tilt-ry', '0deg'); }
-    c.addEventListener('pointermove', function (e) {
-      if (e.pointerType !== 'mouse') return;
-      var r = pic.getBoundingClientRect(), px = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), py = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-      c.classList.add('is-hover'); pic.classList.add('is-tilting');
-      pic.style.setProperty('--tilt-ry', ((px - 0.5) * 10).toFixed(2) + 'deg'); pic.style.setProperty('--tilt-rx', ((0.5 - py) * 10).toFixed(2) + 'deg');
-      pic.style.setProperty('--tilt-gx', (px * 100).toFixed(1) + '%'); pic.style.setProperty('--tilt-gy', (py * 100).toFixed(1) + '%');
-    });
-    c.addEventListener('pointerleave', reset);
-  });
-
-  /* transitions.dev: reveal headings and product cards as they scroll in */
-  if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-shown'); io.unobserve(e.target); } }); }, { rootMargin: '0px 0px -40px 0px' });
-    $$('main .card').forEach(function (el) {
-      var sib = el.parentNode ? [].indexOf.call(el.parentNode.children, el) : 0;
-      el.style.setProperty('--i', Math.min(sib, 6)); el.classList.add('t-rv'); io.observe(el);
-    });
-  }
+  /* card tilt and scroll reveal removed (Dec 2026 revamp, tasteskill motion rules): cards answer hover with a 2px lift and a 1.03 photo zoom in CSS */
 
   /* transitions.dev: shake an error message when it appears */
   $$('.err').forEach(function (e) {

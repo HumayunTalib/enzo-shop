@@ -82,7 +82,8 @@ fs.mkdirSync(at('dist'), { recursive: true });
 fs.cpSync(at('static'), at('dist'), { recursive: true });
 fs.cpSync(at('images', 'products'), at('dist', 'images', 'products'), { recursive: true });
 fs.mkdirSync(at('dist', 'fonts'));
-fs.copyFileSync(at('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'), at('dist/fonts/inter.woff2'));
+fs.copyFileSync(at('node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2'), at('dist/fonts/figtree.woff2'));
+fs.copyFileSync(at('node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2'), at('dist/fonts/fraunces.woff2'));
 fs.copyFileSync(at('src', 'shop.js'), at('dist', 'shop.js'));
 
 /* ---------- customer accounts (Firebase sign-in) and ENZO Bespoke ---------- */
@@ -186,7 +187,7 @@ ${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" co
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(full)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${S.site}${image}">
 <meta name="theme-color" content="#0A0A0A">
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="/img/favicon-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ENZO"><meta name="apple-mobile-web-app-status-bar-style" content="black">
-<link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>${preload}
+<link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>${preload}
 <link rel="stylesheet" href="/styles.css?v=${V}">
 ${[org, ...schema].map(ld).join('\n')}
 <script src="/shop.js?v=${V}" defer></script>${head}
@@ -222,14 +223,28 @@ ${body}
 const card = (p, eager) => `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager })}${p.images[1] ? img(p.images[1], '', { cls: 'alt' }) : ''}<span class="badge" data-status="${p.slug}">${label[p.status]}</span></span><span class="t">${esc(p.title)}</span><span class="p" data-price="${p.slug}">${money(p.price_pkr)}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span></a></li>`;
 
 /* ---------- home ---------- */
+// The editorial picture: the AI-generated model still (static/img/editorial.webp, ENZO-W2-SHOT-010) when it is in the repo,
+// else the Moses Navy model photo. Both show the same AI model (ENZO-W2-MDL-01); the shop's notes say the model photos are AI-generated.
+const ED = fs.existsSync(at('static', 'img', 'editorial.webp'))
+  ? { src: '/img/editorial.webp', w: 1040, h: 1123, alt: 'Model in a navy shalwar kameez of Moses fabric, in a brick courtyard in Lahore (AI-generated photo)' }
+  : { src: fp('/images/products/moses-navy/1.webp'), w: 1440, h: 1800, alt: 'Model in a navy shalwar kameez of Moses fabric (AI-generated photo)' };
 const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u : '';
 const heroD = safeImg(S.hero.image) || '/img/hero.webp', heroM = safeImg(S.hero.image_m) || '/img/hero-m.webp';
 page({
   url: '/', title: "Men's Unstitched Fabric Online | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${money(Math.min(...products.map(p => p.price_pkr)))} a piece. Reserve on WhatsApp, pay by ${payBy}.`,
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
+  head: `\n<link rel="modulepreload" href="/kit/moments/moments.js"><link rel="modulepreload" href="/kit/moments/lib.js"><script type="module" src="/kit/moments/moments.js"></script>`,
   preload: `<link rel="preload" as="image" href="/img/banner-m.webp" media="(max-width:699px)"><link rel="preload" as="image" href="/img/banner.webp" media="(min-width:700px)">`,
-  body: `<section class="banner"><a href="${esc(S.hero.link)}"><picture><source media="(min-width:700px)" srcset="/img/banner.webp" type="image/webp"><img src="/img/banner-m.webp" alt="Ayrish restock 15 December. Black and navy matte PV fabric for shalwar kameez." width="1920" height="1080" fetchpriority="high"></picture></a><h1 class="sr-only">${esc(S.hero.headline)}</h1></section>
-${qualities.map(q => `<section class="wrap sec"><div class="sec-h"><h2 class="h">${esc(q.name)}</h2><a class="t-learn" href="${q.url}">View all ${q.items.length}<span class="t-learn-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span></a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
+  body: `<section class="banner"><a href="${esc(S.hero.link)}"><picture><source media="(min-width:700px)" srcset="/img/banner.webp" type="image/webp"><img src="/img/banner-m.webp" alt="Ayrish restock 15 December. Black and navy matte PV fabric for shalwar kameez." width="1920" height="1080" fetchpriority="high"></picture></a></section>
+<section class="ed" data-enter aria-labelledby="ed-h"><div class="wrap ed-g">
+<div class="ed-t"><p class="ed-k">ENZO retail shop</p><h1 id="ed-h" class="ed-h"><span class="ed-l">Men&rsquo;s unstitched fabric,</span> <span class="ed-l">sold by the whole piece.</span></h1>
+<p class="ed-lead">Shalwar kameez fabric from ENZO Textiles, Lahore, from ${money(Math.min(...products.map(p => p.price_pkr)))} a piece. Reserve online, we confirm the piece is yours, then you pay by ${payBy}.</p>
+<div class="ed-a"><a class="btn" href="/collections/all/">Shop all fabric</a>${ACCOUNTS ? '<a class="btn ghost" href="/bespoke/">Bespoke tailoring</a>' : `<a class="btn ghost" href="${esc(wa('Hi ENZO, I have a question about your fabric.'))}" target="_blank" rel="noopener">Ask on WhatsApp</a>`}</div>
+<ul class="ed-f"><li><b>${products.filter(p => p.status === 'available').length}</b>colours available now</li><li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li></ul></div>
+<figure class="ed-m"><img src="${ED.src}" alt="${esc(ED.alt)}" width="${ED.w}" height="${ED.h}" fetchpriority="high"></figure>
+</div></section>
+${qualities.map(q => `<section class="wrap sec coll"><div class="sec-h"><div><h2 class="h">${esc(q.name)}</h2>${about(q.name).intro ? `<p class="sec-intro">${esc(about(q.name).intro)}</p>` : ''}</div><a class="t-learn" href="${q.url}">View all ${q.items.length}<span class="t-learn-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span></a></div><ul class="row${S.film && S.film.quality === q.name ? ' with-film' : ''}">${S.film && S.film.quality === q.name ? `<li class="card film">${video(S.film)}<span class="t">${esc(S.film.title)}</span></li>` : ''}${q.items.map(p => card(p)).join('')}</ul></section>`).join('')}
+<section class="stmt" data-moment="word-highlight" aria-label="How ENZO sells"><div class="wrap"><p class="stmt-p mo-wh__text">Every piece is sold whole, to one buyer. We confirm on WhatsApp that it is <strong>yours</strong> before you pay, then hold it for ${S.hold_hours} hours while you transfer.</p></div></section>
 <section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>${colours.length ? `<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="chips">${links(colours.map(c => [c.name, c.url]))}</ul></section>` : ''}${faqHtml}`
 });
 
@@ -336,7 +351,7 @@ out('/site.webmanifest', JSON.stringify({
    It never touches the shop server (/api), the admin (/secure-admin-portal) or account pages (/account, /acct):
    those always go straight to the network, so no personal data, prices or stock are ever served from a cache. */
 out('/sw.js', `const V = '${V}', CORE = 'enzo-core-' + V, PAGES = 'enzo-pages', ASSETS = 'enzo-assets';
-const PRECACHE = ['/', '/offline/', '/styles.css?v=${V}', '/shop.js?v=${V}', '/fonts/inter.woff2', '/img/logo.webp', '/img/favicon-192.png'];
+const PRECACHE = ['/', '/offline/', '/styles.css?v=${V}', '/shop.js?v=${V}', '/fonts/figtree.woff2', '/fonts/fraunces.woff2', '/img/logo.webp', '/img/favicon-192.png'];
 const SKIP = path => ['api', 'secure-admin-portal', 'account', 'acct'].includes(path.split('/')[1]);
 self.addEventListener('install', e => { e.waitUntil(caches.open(CORE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('enzo-core-') && k !== CORE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
