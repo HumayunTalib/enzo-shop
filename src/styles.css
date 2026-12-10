@@ -415,3 +415,16 @@ video:focus-visible { outline: 3px solid theme('colors.navy'); outline-offset: 2
 a, button, summary, [role=button], label[for] { cursor: pointer; }
 .card .t { transition: color .2s; } .card a:hover .t { color: theme('colors.navy'); }
 @media (prefers-reduced-motion: reduce) { .t-learn-chevron, .t-learn-arm, .btn, .sw a { transition: none !important; } .btn:active { transform: none !important; } }
+
+/* conversion UX: notify-me, sticky reserve bar, current page in menu */
+.btn.notify { margin-top: 10px; background: #0A0A0A; border-color: #0A0A0A; }
+.btn.notify:hover { background: theme('colors.navy'); border-color: theme('colors.navy'); }
+.sticky-buy { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid theme('colors.line'); box-shadow: 0 -6px 20px rgb(4 6 16 / .08); animation: t-sticky-in 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+.sticky-buy[hidden] { display: none; }
+.sticky-buy > span { display: grid; min-width: 0; font-size: 14px; } .sticky-buy b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sticky-buy .btn { width: auto; min-height: 46px; padding: 10px 28px; }
+body.has-sticky .foot { padding-bottom: 96px; }
+@keyframes t-sticky-in { from { transform: translateY(100%); } }
+@media (min-width: 900px) { .sticky-buy { display: none !important; } body.has-sticky .foot { padding-bottom: 24px; } }
+#menu a[aria-current] { color: theme('colors.navy'); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+@media (prefers-reduced-motion: reduce) { .sticky-buy { animation: none; } }

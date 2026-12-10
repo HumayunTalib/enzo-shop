@@ -154,7 +154,7 @@
   /* transitions.dev: reveal headings and product cards as they scroll in */
   if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-shown'); io.unobserve(e.target); } }); }, { rootMargin: '0px 0px -40px 0px' });
-    $$('main .h, main .card, main .faq .t-acc').forEach(function (el) {
+    $$('main .card').forEach(function (el) {
       var sib = el.parentNode ? [].indexOf.call(el.parentNode.children, el) : 0;
       el.style.setProperty('--i', Math.min(sib, 6)); el.classList.add('t-rv'); io.observe(el);
     });
@@ -164,6 +164,16 @@
   $$('.err').forEach(function (e) {
     new MutationObserver(function () { if (e.textContent.trim()) { e.classList.remove('is-shaking'); void e.offsetWidth; e.classList.add('is-shaking'); } }).observe(e, { childList: true, characterData: true, subtree: true });
   });
+
+  /* sticky Reserve bar on phones: shows once the main button scrolls away, only while the piece can be reserved */
+  var sticky = $('[data-sticky]'), mainAdd = $('[data-add]');
+  if (sticky && mainAdd && 'IntersectionObserver' in window) {
+    new IntersectionObserver(function (es) { var off = !es[0].isIntersecting && es[0].boundingClientRect.top < 0; sticky.hidden = !off || mainAdd.disabled; document.body.classList.toggle('has-sticky', !sticky.hidden); }).observe(mainAdd);
+    $('[data-sticky-add]', sticky).addEventListener('click', function () { mainAdd.click(); });
+  }
+
+  /* menu: mark the page you are on */
+  $$('#menu a[href]').forEach(function (a) { var h = a.getAttribute('href'); if (h !== '/' && location.pathname.indexOf(h) === 0) a.setAttribute('aria-current', 'page'); });
 
   /* reservation */
   if (form) {
