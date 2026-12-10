@@ -10,6 +10,13 @@ const readJson = f => {
 const S = readJson('settings.json');
 // changes every build, so browsers never keep an old stylesheet or script after an update
 const V = (process.env.DATA_VERSION || '').slice(0, 8) + Date.now().toString(36);
+const fpCache = new Map();
+const fp = url => {
+  if (!url || !url.startsWith('/images/products/') || url.includes('?')) return url;
+  if (!fpCache.has(url)) { const f = at(url.slice(1)); fpCache.set(url, fs.existsSync(f) ? `${url}?v=${require('crypto').createHash('md5').update(fs.readFileSync(f)).digest('hex').slice(0, 8)}` : url); }
+  return fpCache.get(url);
+};
+
 const products = readJson('products.json');
 // Material facts per article. Kept in the repo (the admin panel does not overwrite this file).
 // Specs come from the admin panel (Homepage & content > Fabric specs); data/specs.json is the first-run seed and offline fallback.
@@ -115,6 +122,8 @@ products.forEach(p => {
     fs.writeFileSync(at('dist/images/products', p.slug, 'weave.svg'), weave(p));
     p.images = [{ src: `/images/products/${p.slug}/weave.svg`, small: '' }];
   }
+  // fingerprint each photo by its content, so a replaced photo with the same file name is never served from an old cache
+  p.images = p.images.map(im => ({ src: fp(im.src), small: im.small ? fp(im.small) : '' }));
   p.og = files.includes('og.jpg') ? `/images/products/${p.slug}/og.jpg` : '/img/og.jpg';
 });
 const img = (im, alt, { cls = '', eager = false, sizes = '(min-width:900px) 25vw, 70vw' } = {}) =>
