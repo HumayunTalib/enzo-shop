@@ -58,11 +58,11 @@ export const DAY = col => `date(${col}, '+5 hours')`;
 /* ---------- fabric specs: one set per article, edited in Homepage & content ---------- */
 // [key, label on the product page, example shown in the empty admin box]
 export const SPEC_FIELDS = [
-  ['fibre', 'Fibre', 'Polyester-viscose (PV) blend'], ['blend', 'Blend', '90% polyester, 10% viscose'],
+  ['fibre', 'Fibre', 'Polyester-viscose (PV) blend'], ['blend', 'Blend', '90% polyester, 10% viscose'], ['weave', 'Weave', 'Plain'],
   ['construction', 'Construction', '64 x 64 / 26s x 26s'], ['yarn', 'Yarn', '20/1, doubled'], ['loom', 'Woven on', 'Shuttleless loom'],
   ['made', 'Made', 'By ENZO, from yarn to finished fabric'], ['process', 'Dyeing & finish', 'Dyed, normal finish'],
   ['width', 'Width', '54 inches or more'], ['weight', 'Weight', '180 GSM (measured)'], ['length', 'Piece length', '4 m'],
-  ['makes', 'One piece makes', 'One shalwar kameez (checked)'], ['care', 'Care', 'Machine wash cold, iron medium (tested)']
+  ['makes', 'One piece makes', 'One shalwar kameez (checked)'], ['care', 'Care (separate with ;)', 'Wash in cold water; Do not bleach; Dry in the shade']
 ];
 // Only checked facts are stored: empty boxes and [VERIFY ...] notes are dropped, so they never reach the shop.
 export function cleanSpecs(src) {
