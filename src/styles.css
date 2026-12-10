@@ -445,3 +445,7 @@ body.has-sticky .foot { padding-bottom: 96px; }
 .ios-help { width: min(420px, 92vw); padding: 56px 22px 24px; margin: auto; }
 .ios-help ol { list-style: decimal; padding-left: 20px; display: grid; gap: 8px; margin-top: 12px; }
 @media (display-mode: standalone) { .announce { padding-top: max(8px, env(safe-area-inset-top)); } }
+
+/* care list under the product details */
+.care { margin-top: 18px; } .care h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.care ul { list-style: disc; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; color: theme('colors.slate'); }

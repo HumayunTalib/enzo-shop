@@ -21,7 +21,9 @@ const products = readJson('products.json');
 // Material facts per article. Kept in the repo (the admin panel does not overwrite this file).
 // Specs come from the admin panel (Homepage & content > Fabric specs); data/specs.json is the first-run seed and offline fallback.
 const specs = S.specs || (fs.existsSync(at('data', 'specs.json')) ? readJson('specs.json') : {});
-const SPEC_KEYS = ['fibre', 'blend', 'construction', 'yarn', 'loom', 'made', 'process', 'width', 'weight', 'length', 'makes', 'care'];
+// What customers see on a product page (same level of detail as other Pakistani fabric shops). Technical keys such as
+// construction, yarn, loom, process and weight stay in data/specs.json for trade use and are never shown in the shop.
+const SPEC_KEYS = ['fibre', 'blend', 'weave', 'width', 'length', 'makes', 'care'];
 
 /* ---------- check the data, so a typo never reaches the live shop ---------- */
 const problems = [];
@@ -154,8 +156,7 @@ const crumbLd = list => ({ '@context': 'https://schema.org', '@type': 'Breadcrum
 const crumbs = list => `<nav class="muted crumbs" aria-label="Breadcrumb">${list.map(([name, u], i) => i < list.length - 1 ? `<a href="${u}">${esc(name)}</a> / ` : `<span aria-current="page">${esc(name)}</span>`).join('')}</nav>`;
 const faq = [
   ['Is the fabric stitched?', 'No. You receive unstitched fabric, ready for your tailor.'],
-  ['What is the fabric made of?', 'Each product page lists the fibre, finish and code we have checked. If a detail you need is not listed, ask us on WhatsApp before you pay and we will check it on the piece.'],
-  ['What does the construction mean?', 'For example, 64 x 64 / 26s x 26s means 64 warp and 64 weft threads per inch, woven from 26s count yarn.'],
+  ['What is the fabric made of?', 'Each product page lists the fabric, finish, width and piece length. If you need another detail, ask us on WhatsApp before you pay and we will check it on the piece.'],
   ['Will a second piece match?', 'Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
@@ -246,7 +247,9 @@ products.forEach(p => {
   const free = products.filter(x => x !== p && x.status === 'available');
   const more = [...free.filter(x => x.quality === p.quality).slice(0, 2), ...free.filter(x => x.quality !== p.quality)].concat(free.filter(x => x.quality === p.quality).slice(2)).slice(0, 4);
   const sp = specOf(p), length = p.length_m ? p.length_m + ' m' : sp.length;
-  const rows = [['Quality', p.quality], ['Colour', p.colour], ...[['fibre', 'Fibre'], ['blend', 'Blend']].map(([k, l]) => sp[k] ? [l, sp[k]] : null), p.finish ? ['Finish', p.finish] : null, ...[['construction', 'Construction'], ['yarn', 'Yarn'], ['loom', 'Woven on'], ['made', 'Made'], ['process', 'Dyeing & finish'], ['width', 'Width'], ['weight', 'Weight']].map(([k, l]) => sp[k] ? [l, sp[k]] : null), length ? ['Piece length', length] : null, sp.makes ? ['One piece makes', sp.makes] : null, sp.care ? ['Care', sp.care] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
+  const fabric = sp.fibre ? (sp.blend ? `${sp.fibre}: ${sp.blend}` : sp.fibre) : '';
+  const rows = [fabric ? ['Fabric', fabric] : null, sp.weave ? ['Weave', sp.weave] : null, p.finish ? ['Finish', p.finish] : null, ['Colour', p.colour], sp.width ? ['Width', sp.width] : null, length ? ['Piece length', length] : null, sp.makes ? ['One piece makes', sp.makes] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Code', p.code]].filter(Boolean);
+  const care = sp.care ? sp.care.split(/\s*[;\n]\s*/).filter(Boolean) : [];
   const material = sp.blend && sp.fibre ? `${sp.fibre}, ${sp.blend}` : sp.fibre || about(p.quality).material;
   page({
     url, title: p.seo_title || `${p.title} Men's Unstitched Fabric`, desc: p.seo_desc || `${p.title}: ${about(p.quality).kind || p.quality + ' fabric'}. ${money(p.price_pkr)}. Reserve on WhatsApp and pay by ${payBy}.`, image: p.og, price: p.price_pkr, photos: p.images.map(i => S.site + i.src),
@@ -255,7 +258,7 @@ products.forEach(p => {
 <div class="info">${crumbs([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]])}<h1 class="h big-h">${esc(p.title)}</h1><p class="price"><span data-price="${p.slug}">${money(p.price_pkr)}</span> <span class="badge in${p.status === 'sold' ? ' so' : ''}" data-status="${p.slug}">${label[p.status]}</span></p>
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
-<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>
+<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>${care.length ? `<div class="care"><h2>Care</h2><ul>${care.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
 <button type="button" class="btn" data-add="${p.slug}"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Reserve this piece' : label[p.status]}</button>
 ${p.status === 'available' ? '' : `<a class="btn notify" href="${esc(wa(`Hi ENZO, please message me when ${p.title} (${p.code}) is back in stock.`))}" target="_blank" rel="noopener">Message me when it's back</a>`}<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>${ACCOUNTS ? `<p class="save-l"><a href="/account/save/?slug=${p.slug}">Save to my collection</a>${S.bespoke && S.bespoke.enabled === false ? '' : ` · <a href="/bespoke/">Have it stitched to your measurements</a>`}</p>` : ''}
 <p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
