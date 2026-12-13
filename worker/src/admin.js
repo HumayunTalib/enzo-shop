@@ -23,7 +23,7 @@ function productFields(b, user, old = {}) {
     seo_title: text(b.seo_title, 70) || null, seo_desc: text(b.seo_desc, 170) || null
   };
   if (can(user, 'products.cost')) { p.cost_price = optInt(b.cost_price, 0, 10000000); p.cost_per_m = optInt(b.cost_per_m, 0, 1000000); }
-  if (!p.title || !p.slug || !p.code || !p.quality || !p.colour) throw new Bad(400, 'Fill in title, SKU, category and shade.');
+  if (!p.title || !p.slug || !p.code || !p.quality || !p.colour) throw new Bad(400, 'Fill in the fabric name, SKU, fabric quality and shade name.');
   if (!/^#[0-9a-f]{6}$/i.test(p.colour_hex)) throw new Bad(400, 'The shade swatch must look like #1F2F63.');
   return p;
 }
@@ -80,7 +80,7 @@ function orderFilter(u) {
 
 async function printDoc(env, id, kind) {
   const o = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first();
-  if (!o) throw new Bad(404, 'Not found.');
+  if (!o) throw new Bad(404, 'That order does not exist.');
   const items = (await env.DB.prepare('SELECT * FROM order_items WHERE order_id = ?').bind(id).all()).results;
   const S = await getSettings(env), slip = kind === 'slip';
   const qty = i => i.unit === 'metre' ? `${i.qty} m` : `${i.qty} ${i.qty === 1 ? 'piece' : 'pieces'}`;
@@ -193,7 +193,7 @@ export async function adminApi(req, env, route, m, user) {
     else if (b.action === 'grade' && ['A', 'B', ''].includes(b.value)) { sql = 'grade = ?'; args = [b.value || null]; what = `Grade set to ${b.value || 'not set'}`; }
     else if (b.action === 'price_pct') { const v = num(b.value, -90, 500); sql = 'price_pkr = MAX(1, CAST(ROUND(price_pkr * (1 + ? / 100.0)) AS INTEGER)), price_per_m = CASE WHEN price_per_m IS NULL THEN NULL ELSE MAX(1, CAST(ROUND(price_per_m * (1 + ? / 100.0)) AS INTEGER)) END'; args = [v, v]; what = `Prices changed by ${v}%`; }
     else if (b.action === 'price_set') { const v = int(b.value, 1, 10000000); sql = 'price_pkr = ?'; args = [v]; what = `Piece price set to ${money(v)}`; }
-    else throw new Bad(400, 'Choose what to change.');
+    else throw new Bad(400, 'Choose what to change from the list.');
     const before = b.action.startsWith('price') ? (await DB.prepare(`SELECT id, title, price_pkr FROM products WHERE ${IN}`).bind(...ids).all()).results : [];
     await DB.batch([DB.prepare(`UPDATE products SET ${sql}, updated_at = datetime('now') WHERE ${IN}`).bind(...args, ...ids), A('Bulk update', 'product', ids.join(','), what + (before.length ? '. Before: ' + before.map(p => `${p.title} ${money(p.price_pkr)}`).join('; ') : ''))]);
     return json({ ok: true, count: ids.length });
@@ -203,13 +203,13 @@ export async function adminApi(req, env, route, m, user) {
     if (m === 'GET') {
       need(user, 'products');
       const p = (await catalogue(env, true)).find(p => p.id === id);
-      if (!p) throw new Bad(404, 'Not found.');
+      if (!p) throw new Bad(404, 'That fabric no longer exists. It may have been deleted.');
       return json(hideCost(user, { ...p, figures: (await stockFigures(env, id))(id) }));
     }
     if (m === 'PUT') {
       need(user, 'products');
       const old = await DB.prepare('SELECT * FROM products WHERE id = ?').bind(id).first();
-      if (!old) throw new Bad(404, 'Not found.');
+      if (!old) throw new Bad(404, 'That fabric no longer exists. It may have been deleted.');
       const p = productFields(await body(req), user, old);
       const changes = Object.keys(p).filter(k => String(p[k] ?? '') !== String(old[k] ?? '') && !['description', 'note'].includes(k)).map(k => `${k}: ${old[k] ?? '—'} → ${p[k] ?? '—'}`);
       try { await DB.batch([DB.prepare(`UPDATE products SET ${Object.keys(p).map(k => k + ' = ?').join(', ')}, updated_at = datetime('now') WHERE id = ?`).bind(...Object.values(p), id), A(changes.some(c => /^price|^cost/.test(c)) ? 'Changed price' : 'Edited product', 'product', id, `${p.title}: ${changes.join('; ') || 'text only'}`)]); }
@@ -230,7 +230,7 @@ export async function adminApi(req, env, route, m, user) {
     if (m === 'POST') return saveImage(req, env, Number(x[1]), null);
     if (m === 'PUT') {
       const order = (await body(req)).order;
-      if (!Array.isArray(order)) throw new Bad(400, 'Send the photo order.');
+      if (!Array.isArray(order)) throw new Bad(400, 'The new photo order did not arrive. Reload the page and try again.');
       await DB.batch(order.map((id, i) => DB.prepare('UPDATE images SET pos = ? WHERE id = ? AND product_id = ?').bind(i, Number(id), Number(x[1]))));
       return json({ ok: true });
     }
@@ -268,7 +268,7 @@ export async function adminApi(req, env, route, m, user) {
     need(user, 'inventory');
     const id = Number(x[1]);
     const p = await DB.prepare('SELECT * FROM products WHERE id = ?').bind(id).first();
-    if (!p) throw new Bad(404, 'Not found.');
+    if (!p) throw new Bad(404, 'That fabric no longer exists. It may have been deleted.');
     const thaans = (await DB.prepare('SELECT * FROM thaans WHERE product_id = ? ORDER BY metres_left = 0, received_at, id').bind(id).all()).results;
     if (!can(user, 'products.cost')) { delete p.cost_price; delete p.cost_per_m; thaans.forEach(t => delete t.cost_per_m); }
     return json({ product: p, thaans, figures: (await stockFigures(env, id))(id) });
@@ -278,7 +278,7 @@ export async function adminApi(req, env, route, m, user) {
     need(user, 'inventory');
     const id = Number(x[1]), b = await body(req);
     const p = await DB.prepare('SELECT * FROM products WHERE id = ?').bind(id).first();
-    if (!p) throw new Bad(404, 'Not found.');
+    if (!p) throw new Bad(404, 'That fabric no longer exists. It may have been deleted.');
     const unit = b.unit === 'metre' ? 'metre' : 'piece', kind = String(b.kind);
     if (!['receive', 'damage', 'wastage', 'adjust', 'return'].includes(kind)) throw new Bad(400, 'Choose what happened to the stock.');
     if (kind === 'wastage' && unit === 'piece') throw new Bad(400, 'Wastage is recorded in metres.');
@@ -299,7 +299,7 @@ export async function adminApi(req, env, route, m, user) {
     ];
     const big = unit === 'metre' ? Math.abs(qty) >= 50 : Math.abs(qty) >= 20;
     if (kind !== 'receive' && (big || (qty < 0 && current > 0 && Math.abs(qty) / current > 0.25))) s.push(notifyStmt(env, 'stock_unusual', `Large stock ${kind}: ${p.title}`, `${qty} ${unit === 'metre' ? 'm' : 'pieces'} by ${user.name}${note ? ': ' + note : ''}`, `#/inventory/${id}`));
-    try { await DB.batch(s); } catch (e) { if (/CHECK/i.test(e.message)) throw new Bad(409, 'That would take stock below zero.'); throw e; }
+    try { await DB.batch(s); } catch (e) { if (/CHECK/i.test(e.message)) throw new Bad(409, 'There is not that much in stock. Stock cannot go below zero.'); throw e; }
     await stockAlerts(env, [id]);
     return json({ ok: true });
   }
@@ -324,7 +324,7 @@ export async function adminApi(req, env, route, m, user) {
   if ((x = route.match(/^\/thaans\/(\d+)\/transfer$/)) && m === 'POST') {
     need(user, 'inventory');
     const t = await DB.prepare('SELECT * FROM thaans WHERE id = ?').bind(Number(x[1])).first();
-    if (!t) throw new Bad(404, 'Not found.');
+    if (!t) throw new Bad(404, 'That thaan does not exist.');
     const to = text((await body(req)).location, 60);
     if (!to) throw new Bad(400, 'Enter where the thaan is going.');
     await DB.batch([
@@ -368,7 +368,7 @@ export async function adminApi(req, env, route, m, user) {
     if (!x[2] && m === 'PUT') {
       const b = await body(req);
       const f = { name: text(b.name ?? o.name, 80), phone: text(b.phone ?? o.phone, 20), email: text(b.email ?? o.email, 120), city: text(b.city ?? o.city, 60), address: longText(b.address ?? o.address, 400), courier: text(b.courier ?? o.courier, 60), tracking: text(b.tracking ?? o.tracking, 80), admin_notes: longText(b.admin_notes ?? o.admin_notes, 2000), shipping: b.shipping === undefined || b.shipping === '' ? o.shipping : int(b.shipping, 0, 100000) };
-      if (f.name.length < 2 || !/^[+0-9][0-9\s-]{8,18}$/.test(f.phone)) throw new Bad(400, 'Name and a valid phone are needed.');
+      if (f.name.length < 2 || !/^[+0-9][0-9\s-]{8,18}$/.test(f.phone)) throw new Bad(400, 'Enter the customer’s name and a phone number such as 0300 1234567.');
       if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) throw new Bad(400, 'That email address does not look right.');
       const changed = Object.keys(f).filter(k => String(f[k]) !== String(o[k] ?? ''));
       if (!changed.length) return json({ ok: true });
@@ -461,7 +461,7 @@ export async function adminApi(req, env, route, m, user) {
   if ((x = route.match(/^\/customers\/(\d+)$/))) {
     need(user, 'customers');
     const { list, by } = await customerStats(env), c = list.find(c => c.phone === x[1]);
-    if (!c) throw new Bad(404, 'Not found.');
+    if (!c) throw new Bad(404, 'No customer has that phone number.');
     if (m === 'GET') return json({ ...c, history: (by[c.phone] || []).slice().reverse() });
     if (m === 'PUT') {
       const b = await body(req), email = text(b.email, 120);
@@ -475,7 +475,7 @@ export async function adminApi(req, env, route, m, user) {
   if (route === '/expenses' && m === 'POST') {
     need(user, 'finance');
     const b = await body(req), day = String(b.day || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Bad(400, 'Pick the date.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Bad(400, 'Choose the date the expense was paid.');
     const cat = text(b.category, 40), amount = int(b.amount, 1, 100000000);
     if (!cat) throw new Bad(400, 'Choose a category.');
     await DB.batch([DB.prepare('INSERT INTO expenses (day, category, amount, note, user) VALUES (?, ?, ?, ?, ?)').bind(day, cat, amount, longText(b.note, 300), user.username), A('Recorded expense', 'expense', '', `${day} ${cat} ${money(amount)}`)]);
@@ -484,7 +484,7 @@ export async function adminApi(req, env, route, m, user) {
   if ((x = route.match(/^\/expenses\/(\d+)$/)) && m === 'DELETE') {
     need(user, 'finance');
     const e = await DB.prepare('SELECT * FROM expenses WHERE id = ?').bind(Number(x[1])).first();
-    if (!e) throw new Bad(404, 'Not found.');
+    if (!e) throw new Bad(404, 'That expense was already deleted.');
     await DB.batch([DB.prepare('DELETE FROM expenses WHERE id = ?').bind(e.id), A('Deleted expense', 'expense', e.id, `${e.day} ${e.category} ${money(e.amount)}`)]);
     return json({ ok: true });
   }
@@ -502,7 +502,7 @@ export async function adminApi(req, env, route, m, user) {
     const b = await body(req), code = text(b.code, 30).toUpperCase().replace(/[^A-Z0-9-]/g, ''), kind = b.kind === 'fixed' ? 'fixed' : 'percent';
     const value = int(b.value, 1, kind === 'percent' ? 100 : 10000000);
     const date = v => { if (!v) return null; if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Bad(400, 'Pick dates from the calendar.'); return v + ' 00:00:00'; };
-    if (code.length < 3) throw new Bad(400, 'Codes need at least 3 letters or numbers.');
+    if (code.length < 3) throw new Bad(400, 'A code needs at least 3 letters or numbers, e.g. EID10.');
     try { await DB.batch([DB.prepare('INSERT INTO discounts (code, kind, value, min_total, starts_at, ends_at, max_uses, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)').bind(code, kind, value, int(b.min_total || 0, 0, 100000000), date(b.starts_at), date(b.ends_at), optInt(b.max_uses, 1, 1000000)), A('Created discount code', 'discount', code, `${kind === 'percent' ? value + '%' : money(value)} off`)]); }
     catch (e) { throw new Bad(409, /UNIQUE|PRIMARY/i.test(e.message) ? 'That code already exists.' : e.message); }
     return json({ ok: true });
@@ -523,7 +523,7 @@ export async function adminApi(req, env, route, m, user) {
   if ((x = route.match(/^\/enquiries\/(\d+)$/)) && m === 'PUT') {
     need(user, 'enquiries');
     const st = (await body(req)).status;
-    if (!['new', 'replied', 'closed'].includes(st)) throw new Bad(400, 'Unknown status.');
+    if (!['new', 'replied', 'closed'].includes(st)) throw new Bad(400, 'That order stage does not exist. Reload the page and try again.');
     await DB.prepare('UPDATE enquiries SET status = ? WHERE id = ?').bind(st, Number(x[1])).run();
     return json({ ok: true });
   }
@@ -580,7 +580,7 @@ export async function adminApi(req, env, route, m, user) {
   if ((x = route.match(/^\/users\/(\d+)$/)) && m === 'PUT') {
     need(user, 'users');
     const u = await DB.prepare('SELECT * FROM users WHERE id = ?').bind(Number(x[1])).first();
-    if (!u) throw new Bad(404, 'Not found.');
+    if (!u) throw new Bad(404, 'That staff account does not exist.');
     const b = await body(req), role = b.role && ROLES[b.role] ? b.role : u.role, active = b.active === undefined ? u.active : (b.active ? 1 : 0), name = text(b.name ?? u.name, 80);
     const s = [DB.prepare('UPDATE users SET name = ?, role = ?, active = ? WHERE id = ?').bind(name, role, active, u.id)];
     const what = [];
@@ -616,5 +616,5 @@ export async function adminApi(req, env, route, m, user) {
     const res = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/deploy.yml/dispatches`, { method: 'POST', headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'enzo-shop-admin' }, body: JSON.stringify({ ref: 'main' }) });
     return json({ ok: res.status === 204, message: res.status === 204 ? 'Publishing. The shop updates in about 2 minutes.' : 'GitHub refused the request (' + res.status + ').' });
   }
-  throw new Bad(404, 'Not found.');
+  throw new Bad(404, 'That page does not exist in the admin.');
 }

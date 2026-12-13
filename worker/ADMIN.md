@@ -86,3 +86,47 @@ One set of specs per article (fibre, blend, construction, yarn, loom, dyeing & f
 Cloudflare deploys the server automatically on every push to `main` (Workers & Pages > enzo-shop > Settings > Builds, connected to this repo, path `/worker`, deploy command `npx wrangler deploy`). No tokens or GitHub secrets are needed.
 
 A one-off database change (like `migrate-v3-copy.sql`) is run by hand in Cloudflare > D1 > enzo-shop > Console. Type `/bookmark` first to save a restore point.
+
+## Refinement pass (13 Dec 2026)
+
+No database or permission changes. Every existing feature kept.
+
+### Words we use
+| Word | Means |
+|---|---|
+| Fabric | One shade of one article, sold on the shop (was "Product" in the admin) |
+| Article | The family name shared by shades, e.g. Moses |
+| Shade | The colour of a fabric, e.g. Navy |
+| Fabric quality | The category, e.g. PV Blend |
+| Grade | A or B quality of a piece or thaan |
+| Piece | A whole cut sold as one, e.g. 4.5 m |
+| Thaan | A roll received from the mill, tracked by its number and metres left |
+| Metres | Loose fabric sold by length, taken from the oldest thaan first |
+
+### Buttons
+- One filled blue button per form for the main action, named with a verb and object: "Create fabric", "Record payment", "Mark dispatched".
+- Outlined buttons for secondary actions; red outline for destructive ones. Inside a confirm box the destructive button is solid red, and the way out says what it keeps ("Keep order", "Go back").
+- While a request runs, the button is disabled and says what is happening ("Saving…", "Publishing…", "Signing in…").
+- Dialogs stay open until the server answers; errors appear inside them.
+
+### Feedback
+- Success: a dark toast with a tick that names what changed ("ENZO-… is now dispatched.").
+- Error: a red toast, or red text under the form, in plain words saying what to do next.
+- Empty lists say why they are empty and offer the next step.
+
+### Fields
+- Required fields carry a red star. Grey help text under a field explains it once.
+- Placeholders show a real example (e.g. "0300 1234567", "e.g. MOSES-002"), never the label again.
+
+### Tables
+- Click a column heading with ↕ to sort; numbers sort largest first.
+
+### Dashboard
+Order: Needs attention → Sales performance → where orders are now → Money → Stock → best sellers → recent activity. Each figure appears once.
+
+### Shop
+- "Add to bag" on fabric pages, "Continue to reserve" in the bag.
+- The reserve button shows "Checking stock…" then "Sending your order…".
+- The contact form checks name, number and message before sending and shows "Sending…".
+- Search says how many fabrics match, and suggests colours when nothing does.
+- Terms: a piece is sold whole unless its page offers it by the metre.

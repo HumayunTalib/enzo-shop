@@ -24,8 +24,8 @@
       <label>Username<input name="username" autocomplete="username" placeholder="Leave empty for the owner account" maxlength="40"></label>
       <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
       <p class="err" role="alert"></p>
-      <button class="btn wide">Sign in</button>
-      <p class="muted small">Five wrong attempts lock sign-in for 15 minutes. Every sign-in is logged.</p>
+      <button class="btn wide" data-busy="Signing in…">Sign in</button>
+      <p class="muted small">Staff: use the username the owner gave you. Five wrong attempts lock sign-in for 15 minutes, and every sign-in is logged.</p>
     </form>
   </div>
 </div>
@@ -41,10 +41,10 @@
   </nav>
   <div class="work">
     <header class="bar">
-      <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-controls="side"></button>
+      <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Open menu" aria-controls="side"></button>
       <span class="bar-t" id="bar-t">Dashboard</span>
       <span class="bar-r">
-        <button type="button" class="btn ghost small" id="publish">Publish now</button>
+        <button type="button" class="btn ghost small" id="publish" title="Rebuild the shop now with the latest names, photos and text">Publish now</button>
         <a href="#/notifications" class="icon-btn bell" id="bell" aria-label="Notifications"><span class="dot" id="bell-n" hidden></span></a>
       </span>
     </header>

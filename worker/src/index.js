@@ -75,7 +75,7 @@ async function placeOrder(req, env) {
   const b = await body(req);
   const name = text(b.name, 80), phone = text(b.phone, 20), city = text(b.city, 60), address = longText(b.address, 400), note = longText(b.note, 500);
   if (name.length < 2) throw new Bad(400, 'Enter your name.');
-  if (!/^[+0-9][0-9\s-]{8,18}$/.test(phone)) throw new Bad(400, 'Enter a valid phone number.');
+  if (!/^[+0-9][0-9\s-]{8,18}$/.test(phone)) throw new Bad(400, 'Enter your WhatsApp number, e.g. 0300 1234567.');
   if (city.length < 2) throw new Bad(400, 'Enter your city.');
   // reservations come from ENZO accounts with a confirmed email (switch in admin > Delivery & payment)
   const C = await checkoutSettings(env), who = await orderAccount(req, env);

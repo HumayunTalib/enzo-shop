@@ -39,11 +39,11 @@
       });
       if (items.length !== had.length || items.some(function (x, i) { return x.q !== had[i].q; })) bag(items.map(function (x) { return { s: x.p.slug, u: x.u, q: x.q }; }));
       var total = items.reduce(function (s, x) { return s + x.price; }, 0);
-      var gone = had.length > items.length ? '<p class="err">A piece in your bag is no longer available, so we removed it.</p>' : '';
+      var gone = had.length > items.length ? '<p class="err">' + (had.length - items.length === 1 ? 'A piece in your bag was just reserved by someone else, so we removed it.' : 'Some pieces in your bag were just reserved by someone else, so we removed them.') + '</p>' : '';
       var html = gone + (items.length ? items.map(function (x, i) {
         var p = x.p, pick = x.u === 'piece' && (p.max || 1) > 1 ? '<select data-qty="' + i + '" aria-label="How many pieces of ' + esc(p.title) + '">' + Array.apply(null, Array(Math.min(p.max, 10))).map(function (_, n) { return '<option' + (n + 1 === x.q ? ' selected' : '') + '>' + (n + 1) + '</option>'; }).join('') + '</select>' : '';
         return '<div class="line"><img src="' + esc(p.image) + '" alt="" width="68" height="85"><span><b>' + esc(p.title) + '</b>' + (qtyText(x) ? esc(qtyText(x)) + ', ' : '') + money(x.price) + pick + '</span><button type="button" data-rm="' + i + '" aria-label="Remove ' + esc(p.title) + '">Remove</button></div>';
-      }).join('') + '<p class="total"><span>Total</span><span>' + money(total) + '</span></p>' : '<p>Your bag is empty. <a class="underline" href="/collections/all/">Shop all</a></p>');
+      }).join('') + '<p class="total"><span>Total</span><span>' + money(total) + '</span></p>' : '<p>Your bag is empty. <a class="underline" href="/collections/all/">Browse all fabric</a></p>');
       $$('[data-bag]').forEach(function (e) { e.innerHTML = html; });
       $$('[data-bag-go],#reserve').forEach(function (e) { e.hidden = !items.length; });
       $$('[data-live]').forEach(function (e) { e.hidden = !live; });
@@ -85,7 +85,9 @@
     else if ((b = t.closest('[data-add]'))) {
       var list = bag(), s = b.getAttribute('data-add'), metre = $('input[name="unit"]:checked'), m = metre && metre.value === 'metre' ? Number($('#metres').value) : 0;
       if (m) {
-        if (!(m >= 1)) { $('#metres').focus(); return; }
+        var mi = $('#metres'), max = Number(mi.max) || 0;
+        mi.setCustomValidity(!(m >= 1) ? 'Enter at least 1 metre.' : max && m > max ? 'Only ' + max + ' m is in stock.' : '');
+        if (!mi.checkValidity()) { mi.reportValidity(); mi.focus(); return; }
         list = list.filter(function (x) { return !(x.s === s && x.u === 'metre'); }).concat({ s: s, u: 'metre', q: Math.round(m * 2) / 2 });
       } else if (!list.some(function (x) { return x.s === s && x.u === 'piece'; })) list = list.concat({ s: s, u: 'piece', q: 1 });
       bag(list); count(); document.getElementById('bag').showModal(); drawBag();
@@ -104,7 +106,7 @@
     if (!q) { r.innerHTML = ''; return; }
     stock().then(function (all) {
       var hit = all.filter(function (p) { return (p.title + ' ' + p.quality + ' ' + p.code).toLowerCase().indexOf(q) > -1; });
-      r.innerHTML = hit.length ? hit.map(function (p) { return '<a class="line" href="/products/' + esc(p.slug) + '/"><img src="' + esc(p.image) + '" alt="" width="68" height="85"><span><b>' + esc(p.title) + '</b>' + money(p.price) + '</span><span>' + LABEL[p.status] + '</span></a>'; }).join('') : '<p>No pieces match that search.</p>';
+      r.innerHTML = hit.length ? '<p class="muted">' + hit.length + (hit.length === 1 ? ' fabric' : ' fabrics') + '</p>' + hit.map(function (p) { return '<a class="line" href="/products/' + esc(p.slug) + '/"><img src="' + esc(p.image) + '" alt="" width="68" height="85"><span><b>' + esc(p.title) + '</b>' + money(p.price) + '</span><span>' + LABEL[p.status] + '</span></a>'; }).join('') : '<p>No fabric matches “' + esc($('#q').value.trim()) + '”. Try a colour such as black or navy, or <a class="underline" href="/collections/all/">browse all fabric</a>.</p>';
     }).catch(function () { r.innerHTML = '<p>Search is not available right now. Try again in a moment.</p>'; });
   }
   $('#q').addEventListener('input', find);
@@ -117,12 +119,12 @@
       $$('[data-price="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price); });
       if (!add || p.slug !== add.getAttribute('data-add')) return;
       var byMetre = live && p.price_per_m && p.max_m >= 1, piece = p.status === 'available' && (!live || p.max > 0);
-      add.disabled = !piece && !byMetre; add.textContent = add.disabled ? LABEL[p.status] : 'Reserve this piece';
+      add.disabled = !piece && !byMetre; add.textContent = add.disabled ? LABEL[p.status] : 'Add to bag';
       var mk = $('.make'); if (mk && !piece) { mk.hidden = true; $$('a[data-go]').forEach(function (a) { a.remove(); }); var pc = $('input[name="make"][value="piece"]'); if (pc) pc.checked = true; }
       $$('[data-bsp-total="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price + Number(e.getAttribute('data-tail'))); });
       if (byMetre && !$('#metres')) {
-        add.insertAdjacentHTML('beforebegin', '<fieldset class="units"><legend>Buy</legend>' + (piece ? '<label><input type="radio" name="unit" value="piece" checked> Whole piece, ' + money(p.price) + '</label>' : '') +
-          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>Metres<input id="metres" type="number" min="1" max="' + p.max_m + '" step="0.5" value="2.5" inputmode="decimal"></label></fieldset>');
+        add.insertAdjacentHTML('beforebegin', '<fieldset class="units"><legend>How would you like to buy it?</legend>' + (piece ? '<label><input type="radio" name="unit" value="piece" checked> Whole piece, ' + money(p.price) + '</label>' : '') +
+          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>How many metres? <span class="muted">(' + p.max_m + ' m in stock, in half metres)</span><input id="metres" type="number" min="1" max="' + p.max_m + '" step="0.5" value="2.5" inputmode="decimal"></label></fieldset>');
         add.textContent = 'Add to bag';
       }
       if (p.pieces != null) $$('[data-pieces]').forEach(function (e) { e.textContent = p.pieces + (p.pieces === 1 ? ' piece' : ' pieces'); });
@@ -190,30 +192,34 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var v = function (n) { return form.elements[n] ? form.elements[n].value.trim() : ''; }, err = $('.err', form), box = $('#checkout').dataset;
-      var bad = v('name').length < 2 ? ['name', 'Enter your name.'] : !/^[+0-9][0-9\s-]{8,18}$/.test(v('phone')) ? ['phone', 'Enter a valid phone number.'] : v('city').length < 2 ? ['city', 'Enter your city.'] : null;
+      var bad = v('name').length < 2 ? ['name', 'Enter your name.'] : !/^[+0-9][0-9\s-]{8,18}$/.test(v('phone')) ? ['phone', 'Enter your WhatsApp number, e.g. 0300 1234567.'] : v('city').length < 2 ? ['city', 'Enter your city.'] : null;
       err.textContent = bad ? bad[1] : '';
       if (bad) { form.elements[bad[0]].focus(); return; }
-      var btn = $('button[type=submit]', form); btn.disabled = true; data = null;       // check stock again before sending
+      var btn = $('button[type=submit]', form), label = btn.textContent; data = null;       // check stock again before sending
+      var wait = function (t) { btn.disabled = !!t; btn.textContent = t || label; };
+      wait('Checking stock…');
       drawBag().then(function (b) {
-        if (!b) { btn.disabled = false; err.textContent = 'We could not check the stock. Check your connection and try again.'; return; }
-        if (b.gone || !b.items.length) { btn.disabled = false; return; }
-        if (!live) { btn.disabled = false; return done(b, null); }
+        wait('');
+        if (!b) { err.textContent = 'We could not check the stock. Check your connection and try again.'; return; }
+        if (b.gone || !b.items.length) { err.textContent = b.items.length ? 'Your bag changed. Check it above, then press the button again.' : ''; return; }
+        if (!live) return done(b, null);
         // reservations need a signed-in ENZO account with a confirmed email; /acct/reserve.js creates or signs in the account
         var gate = window.enzoReserve ? window.enzoReserve.ensure().catch(function () { return null; }) : Promise.resolve(undefined);
         gate.then(function (t) {
-          if (window.enzoReserve && !t) { btn.disabled = false; return; }   // the account step shows what to do next
+          if (window.enzoReserve && !t) return;   // the account step shows what to do next
+          wait('Sending your order…');
           var h = { 'content-type': 'application/json' }; if (t) h.authorization = 'Bearer ' + t;
           return fetch('/api/orders', { method: 'POST', headers: h, body: JSON.stringify(orderBody()) }).then(function (r) {
             return r.json().then(function (d) { return { r: r, d: d }; });
           }).then(function (x) {
-            btn.disabled = false;
+            wait('');
             if (x.r.ok) return done(b, x.d);
             if (x.r.status === 409) { data = null; drawBag(); }
             if (x.r.status >= 500) return done(b, null);
             if (x.d.need === 'account') { err.innerHTML = esc(x.d.error) + ' <a href="/account/register/?next=%2Fbag%2F">Create an account</a> or <a href="/account/login/?next=%2Fbag%2F">sign in</a>.'; return; }
-            err.textContent = x.d.error || 'Something went wrong. Try again.';
+            err.textContent = x.d.error || 'Something went wrong. Try again, or message us on WhatsApp.';
           });
-        }).catch(function () { btn.disabled = false; done(b, null); });   // server down: reserve on WhatsApp as before
+        }).catch(function () { wait(''); done(b, null); });   // server down: reserve on WhatsApp as before
       });
 
       function done(b, o) {
@@ -242,13 +248,16 @@
   if (ask) ask.addEventListener('submit', function (e) {
     e.preventDefault();
     var f = ask.elements, err = $('.err', ask), btn = $('button', ask);
-    btn.disabled = true;
+    if (f.name.value.trim().length < 2) { err.textContent = 'Enter your name.'; f.name.focus(); return; }
+    if (!/^[+0-9][0-9\s-]{8,18}$/.test(f.phone.value.trim())) { err.textContent = 'Enter your WhatsApp number, e.g. 0300 1234567.'; f.phone.focus(); return; }
+    if (f.message.value.trim().length < 2) { err.textContent = 'Write your message.'; f.message.focus(); return; }
+    err.textContent = ''; btn.disabled = true; btn.textContent = 'Sending…';
     fetch('/api/enquiry', { method: 'POST', headers: JSONH, body: JSON.stringify({ name: f.name.value, phone: f.phone.value, product: f.product.value, message: f.message.value }) })
       .then(function (r) { return r.json(); }).then(function (d) {
-        btn.disabled = false;
+        btn.disabled = false; btn.textContent = 'Send message';
         if (d.error) { err.textContent = d.error; return; }
         ask.innerHTML = '<p class="ref" tabindex="-1">Thank you. We will reply on WhatsApp.</p>'; $('.ref', ask).focus();
-      }).catch(function () { btn.disabled = false; err.textContent = 'We could not send that. Message us on WhatsApp instead.'; });
+      }).catch(function () { btn.disabled = false; btn.textContent = 'Send message'; err.textContent = 'We could not send that. Check your connection, or message us on WhatsApp instead.'; });
   });
 
   /* visit count for the shop's own reports: no cookies, nothing stored on your device */
