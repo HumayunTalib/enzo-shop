@@ -25,7 +25,7 @@ export async function hqApi(req, env, route, m, user) {
     if (q.get('verified') === '0' || q.get('verified') === '1') { where.push('a.email_verified = ?'); args.push(Number(q.get('verified'))); }
     if (Object.hasOwn(CATEGORIES, q.get('category') || '')) { where.push('a.category = ?'); args.push(q.get('category')); }
     const s = text(q.get('q'), 80);
-    if (s) { where.push("(a.name LIKE ?1x OR a.email LIKE ?1x OR a.phone LIKE ?1x OR ('ENZO-' || printf('%06d', a.id)) LIKE ?1x OR a.uid = ?2x OR a.business_name LIKE ?1x)".replace(/\?1x/g, '?').replace(/\?2x/g, '?')); args.push(`%${s}%`, `%${s}%`, `%${s.replace(/\D/g, '') || s}%`, `%${s.toUpperCase()}%`, s, `%${s}%`); }
+    if (s) { where.push("(a.name LIKE ?1x OR a.email LIKE ?1x OR a.phone LIKE ?1x OR ('ENZO-' || printf('%06d', a.id)) LIKE ?1x OR a.uid = ?2x OR a.business_name LIKE ?1x)".replace(/\?1x/g, '?').replace(/\?2x/g, '?')); args.push(`%${s}%`, `%${s}%`, `%${/^[\d\s+()-]+$/.test(s) ? s.replace(/\D/g, '') || s : s}%`, `%${s.toUpperCase()}%`, s, `%${s}%`); }
     const sorts = { new: 'a.id DESC', old: 'a.id', name: 'a.name COLLATE NOCASE', login: 'a.last_login_at DESC', spent: 'paid DESC' };
     const order = sorts[q.get('sort')] || sorts.new;
     const page = Math.max(1, Math.round(Number(q.get('page')) || 1));

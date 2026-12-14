@@ -18,7 +18,9 @@ const _fetch = globalThis.fetch;
 globalThis.fetch = (u, o) => _fetch(u, o).catch(e => { if (e.cause && e.cause.code === 'ECONNRESET') return _fetch(u, o); throw e; });
 let pass = 0, failed = 0;
 const ok = (c, name, extra) => { if (c) { pass++; console.log('  ok   ' + name); } else { failed++; console.log('  FAIL ' + name + (extra !== undefined ? '  → ' + JSON.stringify(extra).slice(0, 400) : '')); } };
-const sql = q => JSON.parse(execSync(`npx wrangler d1 execute enzo-shop --local --json --command "${q.replace(/"/g, '\\"')}"`, { cwd: new URL('.', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'], shell: true }).toString())[0].results;
+const sql1 = q => JSON.parse(execSync(`npx wrangler d1 execute enzo-shop --local --json --command "${q.replace(/"/g, '\\"')}"`, { cwd: new URL('.', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'], shell: true }).toString())[0].results;
+// the wrangler command sometimes crashes on Windows while the dev server is busy; every query here is safe to repeat
+const sql = q => { for (let n = 1; ; n++) try { return sql1(q); } catch (e) { if (n === 4) throw e; } };
 sql('DELETE FROM limits');
 
 /* ---------- a fake "Google" that signs tokens like Firebase ---------- */

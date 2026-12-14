@@ -130,3 +130,8 @@ Order: Needs attention → Sales performance → where orders are now → Money 
 - The contact form checks name, number and message before sending and shows "Sending…".
 - Search says how many fabrics match, and suggests colours when nothing does.
 - Terms: a piece is sold whole unless its page offers it by the metre.
+
+### Release notes for this pass
+- Always `git pull` before `npx wrangler deploy`. On 13 Dec an older copy was deployed over the 10 Dec version, which took customer accounts, rewards and tailoring off the live server until this merged release.
+- Customer account search: a search containing letters no longer also matches phone numbers by its digits.
+- Tested locally on the merged code: admin 107, accounts 122, rewards 36, and the shop tests. Use a fresh `wrangler dev` for each of the accounts and rewards suites, because the server keeps the first test signing key.
