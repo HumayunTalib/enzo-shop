@@ -68,6 +68,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .login-side { display: flex; align-items: center; justify-content: center; padding: 24px; }
 .login { width: 100%; max-width: 360px; }
 .login h1 { margin-bottom: 22px; font-size: 26px; }
+.login .muted { margin-top: 14px; }
 @media (max-width: 760px) { #login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .login-art { padding: 32px 24px; } .login-art img { width: 130px; } }
 
 /* ---------- frame ---------- */

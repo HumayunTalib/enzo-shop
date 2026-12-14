@@ -63,7 +63,7 @@
     else if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
     return fetch(BASE + path, init).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
-        if (r.status === 401 && d.signin) { showLogin(d.configured === false ? 'No owner password is set yet.' : 'Please sign in.'); throw new Error('Sign in again.'); }
+        if (r.status === 401 && d.signin) { showLogin(d.configured === false ? 'No owner password is set yet.' : ME ? 'Your session has ended. Sign in again to continue.' : ''); throw new Error('Sign in again.'); }
         if (!r.ok) throw new Error(d.error || 'Something went wrong.');
         return d;
       });
@@ -242,6 +242,7 @@
 
   /* ---------- sign in and frame ---------- */
   function showLogin(msg) {
+    clearInterval(start.t);   // stop the minute check, so it cannot interrupt typing here
     $('#app').hidden = true; $('#login').hidden = false;
     $('.err', $('#login')).textContent = msg || '';
     var f = $('#login-form'); (f.username.value ? f.password : f.username).focus();
