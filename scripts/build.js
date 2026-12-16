@@ -148,7 +148,7 @@ const I = {
 const company = [['About', '/pages/about/'], ['Payment & delivery', '/pages/payment-delivery/'], ['Returns', '/pages/returns/'], ['Privacy', '/pages/privacy/'], ['Terms', '/pages/terms/']];
 const menu = [['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ...(ACCOUNTS ? [['Bespoke tailoring', '/bespoke/'], ['My account', '/account/']] : []), ['Contact', '/pages/contact/']];
 const links = l => l.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('');
-const org = { '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': S.site + '/#store', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'], hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' } };
+const org = { '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': S.site + '/#store', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'], parentOrganization: { '@id': 'https://enzolhr.com/#organization' }, address: { '@type': 'PostalAddress', streetAddress: 'ENZO Tower, Plot 17, Main Westwood Road, Westwood Colony', addressLocality: 'Lahore', addressRegion: 'Punjab', addressCountry: 'PK' }, areaServed: { '@type': 'Country', name: 'Pakistan' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' } };
 const about = name => {
   const c = colours.find(x => x.name === name);
   return c ? { title: `${c.colour} Unstitched Fabric for Men`, intro: `Men's unstitched fabric in ${c.colour.toLowerCase()}: ${c.items.map(p => `${p.article} (${p.finish ? p.finish.toLowerCase() : p.quality})`).join(' and ')}.` } : (S.collections && S.collections[name]) || {};
@@ -248,7 +248,7 @@ const ED = fs.existsSync(at('static', 'img', 'editorial.webp'))
 const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u : '';
 const heroD = safeImg(S.hero.image) || '/img/hero.webp', heroM = safeImg(S.hero.image_m) || '/img/hero-m.webp';
 page({
-  url: '/', title: "Men's Unstitched Fabric Online | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${money(Math.min(...products.map(p => p.price_pkr)))} a piece. Reserve on WhatsApp, pay by ${payBy}.`,
+  url: '/', title: "Men's Unstitched Fabric Online, Lahore | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${money(Math.min(...products.map(p => p.price_pkr)))} a piece. Reserve on WhatsApp, pay by ${payBy}.`,
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
   head: `\n<link rel="modulepreload" href="/kit/moments/moments.js"><link rel="modulepreload" href="/kit/moments/lib.js"><script type="module" src="/kit/moments/moments.js"></script>`,
   preload: `<link rel="preload" as="image" href="/img/banner-m.webp" media="(max-width:699px)"><link rel="preload" as="image" href="/img/banner.webp" media="(min-width:700px)">`,
