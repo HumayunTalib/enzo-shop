@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = 'enzo_bag', data = null, live = false;
-  var LABEL = { available: 'Available', reserved: 'Reserved', sold: 'Sold out' };
+  var LABEL = { available: 'In stock', reserved: 'Reserved', sold: 'Sold out' };
   var JSONH = { 'content-type': 'application/json' };
   // The bag is a list of { s: slug, u: 'piece' or 'metre', q: quantity }. Older bags were a list of slugs.
   function bag(v) {
@@ -92,12 +92,17 @@
       } else if (!list.some(function (x) { return x.s === s && x.u === 'piece'; })) list = list.concat({ s: s, u: 'piece', q: 1 });
       bag(list); count(); document.getElementById('bag').showModal(); drawBag();
     } else if ((b = t.closest('[data-apply]'))) quote();
+    else if ((b = t.closest('a[data-bsp]'))) {
+      // bespoke tailoring from a product page: remember the piece and package for the sign-in or register detour
+      try { sessionStorage.setItem('enzo-bespoke', JSON.stringify({ fabric: b.getAttribute('data-bsp'), package: b.getAttribute('data-go'), at: Date.now() })); } catch (x) { /* private mode: the link itself still carries the choice */ }
+    }
   });
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (t.matches('[data-qty]')) { var l = bag(), i = Number(t.getAttribute('data-qty')); if (l[i]) { l[i].q = Number(t.value); bag(l); drawBag(); } }
     if (form && form.contains(t) && (t.name === 'get' || t.name === 'city')) { var a = $('[data-address]'); if (a) a.hidden = form.elements.get.value === 'Pickup'; quote(); }
     if (t.name === 'unit') { var w = $('#metres-wrap'); if (w) w.hidden = t.value !== 'metre'; }
+    if (t.name === 'make') { var sb = $('[data-sticky-add]'); if (sb) sb.textContent = t.value === 'piece' ? 'Reserve' : 'Continue'; }
   });
 
   /* search */
@@ -115,7 +120,7 @@
   stock().then(function (all) {
     var add = $('[data-add]');
     all.forEach(function (p) {
-      $$('[data-status="' + p.slug + '"]').forEach(function (e) { e.textContent = LABEL[p.status]; });
+      $$('[data-status="' + p.slug + '"]').forEach(function (e) { var ok = p.status === 'available'; e.textContent = ok && e.getAttribute('data-ok') || LABEL[p.status]; if (e.hasAttribute('data-ok')) e.classList.toggle('ok', ok); });
       $$('[data-price="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price); });
       if (!add || p.slug !== add.getAttribute('data-add')) return;
       var byMetre = live && p.price_per_m && p.max_m >= 1, piece = p.status === 'available' && (!live || p.max > 0);
@@ -140,23 +145,42 @@
     });
   });
 
-  /* card tilt and scroll reveal removed (Dec 2026 revamp, tasteskill motion rules): cards answer hover with a 2px lift and a 1.03 photo zoom in CSS */
+  /* home hero carousel: native swipe (scroll-snap), arrows, dots, autoplay every 6 s that pauses on hover, focus, a hidden tab
+     or the pause button, and never starts for people who ask for reduced motion */
+  $$('[data-carousel]').forEach(function (c) {
+    var track = $('.hc-track', c), slides = $$('.hc-s', c), dots = $$('[data-go-slide]', c), pp = $('[data-pause]', c), i = 0, timer = 0, held = 0;
+    var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, stopped = still;
+    function show(n) { i = (n + slides.length) % slides.length; track.scrollTo({ left: slides[i].offsetLeft, behavior: still ? 'auto' : 'smooth' }); }
+    function mark() {
+      var n = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+      if (n < 0 || n >= slides.length) return; i = n;
+      slides.forEach(function (s, k) { s.inert = k !== n; });
+      dots.forEach(function (d, k) { if (k === n) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); });
+    }
+    function tick() { clearInterval(timer); timer = 0; if (!stopped && !held && !document.hidden) timer = setInterval(function () { show(i + 1); }, 6000); }
+    var settle; track.addEventListener('scroll', function () { clearTimeout(settle); settle = setTimeout(mark, 60); }, { passive: true });
+    c.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-prev')) show(i - 1);
+      else if (b.hasAttribute('data-next')) show(i + 1);
+      else if (b.hasAttribute('data-go-slide')) show(Number(b.getAttribute('data-go-slide')));
+      else if (b === pp) { stopped = !stopped; pp.setAttribute('aria-pressed', String(stopped)); pp.setAttribute('aria-label', stopped ? 'Play slides' : 'Pause slides'); pp.innerHTML = stopped ? '&#9654;' : '&#10074;&#10074;'; }
+      tick();
+    });
+    c.addEventListener('keydown', function (e) { if (e.key === 'ArrowLeft') { show(i - 1); tick(); } else if (e.key === 'ArrowRight') { show(i + 1); tick(); } });
+    ['mouseenter', 'focusin', 'touchstart'].forEach(function (ev) { c.addEventListener(ev, function () { held = 1; tick(); }, { passive: true }); });
+    ['mouseleave', 'focusout'].forEach(function (ev) { c.addEventListener(ev, function (e) { if (ev === 'focusout' && c.contains(e.relatedTarget)) return; held = 0; tick(); }); });
+    document.addEventListener('visibilitychange', tick);
+    if (still && pp) { pp.setAttribute('aria-pressed', 'true'); pp.setAttribute('aria-label', 'Play slides'); pp.innerHTML = '&#9654;'; }
+    window.addEventListener('resize', function () { track.scrollTo({ left: slides[i].offsetLeft }); });
+    tick();
+  });
 
   /* transitions.dev: shake an error message when it appears */
   $$('.err').forEach(function (e) {
     new MutationObserver(function () { if (e.textContent.trim()) { e.classList.remove('is-shaking'); void e.offsetWidth; e.classList.add('is-shaking'); } }).observe(e, { childList: true, characterData: true, subtree: true });
   });
 
-  /* bespoke tailoring from a product page: remember the piece and package for the sign-in or register detour */
-  document.addEventListener('click', function (e) {
-    var a = e.target.closest && e.target.closest('a[data-bsp]');
-    if (!a) return;
-    try { sessionStorage.setItem('enzo-bespoke', JSON.stringify({ fabric: a.getAttribute('data-bsp'), package: a.getAttribute('data-go'), at: Date.now() })); } catch (x) { /* private mode: the link itself still carries the choice */ }
-  });
-  document.addEventListener('change', function (e) {
-    if (e.target.name !== 'make') return;
-    var b = $('[data-sticky-add]'); if (b) b.textContent = e.target.value === 'piece' ? 'Reserve' : 'Continue';
-  });
 
   /* sticky Reserve bar on phones: shows once the main button scrolls away, only while the piece can be reserved */
   var sticky = $('[data-sticky]'), mainAdd = $('[data-add]');
