@@ -149,7 +149,7 @@ const I = {
   search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>'), bag: icon('<path d="M5 8h14l1 13H4L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>')
 };
 const company = [['About', '/pages/about/'], ['Payment & delivery', '/pages/payment-delivery/'], ['Returns', '/pages/returns/'], ['Privacy', '/pages/privacy/'], ['Terms', '/pages/terms/']];
-const menu = [['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ...(ACCOUNTS ? [['Bespoke tailoring', '/bespoke/'], ['My account', '/account/']] : []), ['Contact', '/pages/contact/']];
+const menu = [['Shop all', '/collections/all/'], ['Fabric in Lahore', '/mens-unstitched-fabric-lahore/'], ...qualities.map(q => [q.name, q.url]), ...(ACCOUNTS ? [['Bespoke tailoring', '/bespoke/'], ['My account', '/account/']] : []), ['Contact', '/pages/contact/']];
 const links = l => l.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('');
 const org = { '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': S.site + '/#store', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'], parentOrganization: { '@id': 'https://enzolhr.com/#organization' }, address: { '@type': 'PostalAddress', streetAddress: 'ENZO Tower, Plot 17, Main Westwood Road, Westwood Colony', addressLocality: 'Lahore', addressRegion: 'Punjab', addressCountry: 'PK' }, areaServed: { '@type': 'Country', name: 'Pakistan' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' } };
 const about = name => {
@@ -291,7 +291,7 @@ page({
   body: `${carousel}
 <!-- SECTION: intro (the page's one h1) -->
 <section class="hi"><div class="wrap hi-g"><div><h1 class="hi-h">Men&rsquo;s unstitched fabric, sold by the whole piece.</h1>
-<p class="hi-p">Shalwar kameez fabric from ENZO Textiles, Lahore, from ${lowest} a piece. Reserve online, we confirm the piece is yours, then you pay by ${payBy}.</p></div>
+<p class="hi-p">Shalwar kameez fabric from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest} a piece. Reserve online, we confirm the piece is yours, then you pay by ${payBy}.</p></div>
 <ul class="hi-f"><li><b>${products.filter(p => p.status === 'available').length}</b>colours in stock</li><li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li></ul></div></section>
 <!-- SECTION: featured restocked fabric -->
 ${featured ? qRow(featured, `Restocked: ${esc(featured.name)}`, about(featured.name).intro) : ''}
@@ -314,6 +314,33 @@ ${faqHtml}`
   schema: [crumbLd([['Shop', '/'], [q.name, q.url]]), { '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: q.items.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${S.site}/products/${p.slug}/` })) }],
   body: `<section class="wrap sec">${crumbs([['Shop', '/'], [q.name, q.url]])}<h1 class="h big-h">${esc(q.name)}</h1>${about(q.name).intro ? `<p class="intro">${esc(about(q.name).intro)}</p>` : ''}<p class="muted">${q.items.length} ${q.items.length === 1 ? 'piece' : 'pieces'}</p><ul class="grid4">${q.items.map((p, i) => card(p, i < 2)).join('')}</ul></section>${faqHtml}`
 }));
+
+/* ---------- local page: men's unstitched fabric in Lahore (for local searches; facts only from the admin data and the info pages) ---------- */
+{
+  const url = '/mens-unstitched-fabric-lahore/', inStock = products.filter(p => p.status === 'available');
+  const B = S.bespoke && S.bespoke.enabled !== false ? S.bespoke : null;
+  const lqa = [
+    ['Where can I buy men\'s unstitched fabric in Lahore?', `Here, from ENZO Textiles, a Lahore textile business since 1996. Pick a piece online, reserve it on WhatsApp and we arrange delivery or pickup in Lahore once you have paid.`],
+    ['How much is a suit piece?', `Pieces start at ${money(Math.min(...products.map(p => p.price_pkr)))} for 4 m of unstitched fabric. Whether that is enough depends on your size and the cut, so send us your measurements on WhatsApp before you pay.`],
+    ['How do I pay?', `By ${payBy}, after we confirm on WhatsApp that the piece is yours. We hold a confirmed piece for ${S.hold_hours} hours.`],
+    ...(B ? [['Can you stitch it for me?', `Yes. We stitch to your own measurements in Lahore, from ${money(Math.min(B.standard_price, B.designer_price))} a suit plus the fabric.`]] : [])
+  ];
+  page({
+    url, title: "Men's Unstitched Fabric in Lahore", desc: `Men's unstitched shalwar kameez fabric from ENZO Textiles, Lahore. ${inStock.length} pieces in stock from ${money(Math.min(...products.map(p => p.price_pkr)))}. Reserve on WhatsApp, delivery or pickup in Lahore.`,
+    schema: [crumbLd([['Shop', '/'], ['Lahore', url]]), { '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: inStock.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${S.site}/products/${p.slug}/` })) },
+      { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: lqa.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }],
+    body: `<!-- SECTION: intro -->
+<section class="wrap sec">${crumbs([['Shop', '/'], ['Lahore', url]])}<h1 class="h big-h">Men's unstitched fabric in Lahore</h1>
+<p class="intro">Shalwar kameez and suiting fabric from ENZO Textiles, a Lahore textile business since 1996. We finish it from our own greige and sell it direct, by the whole 4 m piece, from ${money(Math.min(...products.map(p => p.price_pkr)))}.</p>
+<p><a class="btn" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent('Hi ENZO, I am in Lahore and would like to see your fabric.')}">Ask on WhatsApp</a></p></section>
+<!-- SECTION: in stock now -->
+<section class="wrap sec"><div class="sec-h"><div><h2 class="h">In stock now</h2><p class="sec-intro">${inStock.length} pieces, each sold whole to one buyer.</p></div><a class="t-learn" href="/collections/all/">Shop all</a></div><ul class="grid4">${inStock.map(p => card(p)).join('')}</ul></section>
+<!-- SECTION: ordering in Lahore -->
+<section class="how"><div class="wrap"><h2 class="h">Ordering in Lahore</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Delivery or pickup</b>We arrange delivery or pickup in Lahore once payment is confirmed.</li></ol></div></section>
+<!-- SECTION: local questions -->
+<section class="wrap sec faq"><h2 class="h">Questions</h2>${lqa.map(([q, a], i) => `<div class="t-acc" data-open="false"><button type="button" class="t-acc-head" aria-expanded="false" aria-controls="lq${i}">${esc(q)}<span class="t-acc-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 6.5L8 10.5L12 6.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span></button><div class="t-acc-panel" id="lq${i}" role="region"><div class="t-acc-panel-inner"><p>${esc(a)}</p></div></div></div>`).join('')}</section>`
+  });
+}
 
 /* ---------- products ---------- */
 products.forEach(p => {
