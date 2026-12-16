@@ -675,3 +675,6 @@ body { background: var(--bg); color: var(--ink); }
 .trust-g li { font-size: 14px; color: theme('colors.slate'); line-height: 1.45; }
 .trust-g b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 19px; color: var(--ink); margin-bottom: 4px; }
 @media (min-width: 900px) { .trust { padding: 48px 0; } .trust-g { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; } }
+
+/* Lahore page: keep its WhatsApp button to its own width on wider screens */
+.lq-a { margin-top: 18px; } @media (min-width: 560px) { .lq-a .btn { display: inline-flex; width: auto; } }

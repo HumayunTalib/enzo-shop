@@ -332,7 +332,7 @@ ${faqHtml}`
     body: `<!-- SECTION: intro -->
 <section class="wrap sec">${crumbs([['Shop', '/'], ['Lahore', url]])}<h1 class="h big-h">Men's unstitched fabric in Lahore</h1>
 <p class="intro">Shalwar kameez and suiting fabric from ENZO Textiles, a Lahore textile business since 1996. We finish it from our own greige and sell it direct, by the whole 4 m piece, from ${money(Math.min(...products.map(p => p.price_pkr)))}.</p>
-<p><a class="btn" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent('Hi ENZO, I am in Lahore and would like to see your fabric.')}">Ask on WhatsApp</a></p></section>
+<p class="lq-a"><a class="btn" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent('Hi ENZO, I am in Lahore and would like to see your fabric.')}">Ask on WhatsApp</a></p></section>
 <!-- SECTION: in stock now -->
 <section class="wrap sec"><div class="sec-h"><div><h2 class="h">In stock now</h2><p class="sec-intro">${inStock.length} pieces, each sold whole to one buyer.</p></div><a class="t-learn" href="/collections/all/">Shop all</a></div><ul class="grid4">${inStock.map(p => card(p)).join('')}</ul></section>
 <!-- SECTION: ordering in Lahore -->
