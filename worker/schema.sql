@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS enquiries (
 );
 
 -- Shop-only visit counts. No cookies, no IP addresses: one row per day, page, source, country and device.
+-- (The separate visit_log table below does keep IP addresses, for the owner's Visitors page.)
 CREATE TABLE IF NOT EXISTS visits (
   day TEXT NOT NULL,
   path TEXT NOT NULL,
@@ -143,6 +144,24 @@ CREATE TABLE IF NOT EXISTS visits (
   views INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, path, source, country, device)
 );
+
+-- Visitor log for the owner (admin > Visitors): one row per page view with IP address, country, region, city and device.
+-- Personal data: owner only, deleted after 90 days, skipped when the browser sends Do Not Track or Global Privacy Control.
+-- The Worker also creates this table itself (worker/src/visitors.js), so no hand-run change is needed.
+CREATE TABLE IF NOT EXISTS visit_log (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  path TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  os TEXT NOT NULL DEFAULT '',
+  browser TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS visit_log_at ON visit_log (at);
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,

@@ -7,6 +7,7 @@ import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings
 import { adminApi, PRINT_JS } from './admin.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
+import { logVisit } from './visitors.js';
 import hqJs from './admin/hq.ui.js';
 
 const ADMIN = '/secure-admin-portal';
@@ -142,6 +143,8 @@ async function hit(req, env) {
   const device = /ipad|tablet/i.test(ua) ? 'Tablet' : /mobi|android|iphone/i.test(ua) ? 'Phone' : 'Computer';
   const country = (req.cf && req.cf.country) || '??';
   await env.DB.prepare("INSERT INTO visits (day, path, source, country, device, views) VALUES (date('now', '+5 hours'), ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET views = views + 1").bind(path, source, country, device).run();
+  // the owner's visitor log (IP, place, device), kept 90 days; a failure here never stops the count above
+  try { await logVisit(req, env, path, source, device); } catch (e) { console.error(e); }
   return new Response(null, { status: 204 });
 }
 

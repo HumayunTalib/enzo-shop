@@ -135,3 +135,14 @@ Order: Needs attention → Sales performance → where orders are now → Money 
 - Always `git pull` before `npx wrangler deploy`. On 13 Dec an older copy was deployed over the 10 Dec version, which took customer accounts, rewards and tailoring off the live server until this merged release.
 - Customer account search: a search containing letters no longer also matches phone numbers by its digits.
 - Tested locally on the merged code: admin 107, accounts 122, rewards 36, and the shop tests. Use a fresh `wrangler dev` for each of the accounts and rewards suites, because the server keeps the first test signing key.
+
+## Visitors page (16 Dec 2026)
+
+Owner asked to see the country, IP address, location and device of every shop visit in the admin.
+
+- New table `visit_log`: time, page, source, IP address, country, region, city (from Cloudflare's lookup of the IP address), device, operating system, browser. The Worker creates it itself on first use (`worker/src/visitors.js`); no hand-run database change.
+- Filled by the existing `/api/hit` call from shop pages. Not filled for bots, or when the browser sends Do Not Track or Global Privacy Control.
+- Rows older than 90 days are deleted as new visits arrive.
+- Admin > Overview > **Visitors**: totals, top countries (click to filter), cities, devices, every visit newest first, filter by IP address, CSV export. Permission `visitors`, which only the Super Administrator (owner) has. Each CSV download is written to the audit log.
+- The shop's Privacy page now says what is recorded, why, who sees it, how long it is kept, and how to ask for it to be deleted.
+- The older `visits` table (daily counts without IP addresses) and the Analytics traffic charts are unchanged.

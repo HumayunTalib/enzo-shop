@@ -1,6 +1,7 @@
 /* Admin API. Every route checks the signed-in user's role on the server. */
 import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY, SPEC_FIELDS, cleanSpecs } from './lib.js';
 import { dashboard, analytics, analyticsCsv, finance } from './reports.js';
+import { visitors, visitorsCsv } from './visitors.js';
 import { earnStmts, voucherBackStmts } from './rewards.js';
 
 const STATUSES = ['pending', 'confirmed', 'processing', 'ready', 'dispatched', 'delivered', 'cancelled', 'refunded'];
@@ -146,6 +147,8 @@ export async function adminApi(req, env, route, m, user) {
   if (route === '/dashboard' && m === 'GET') { need(user, 'dashboard'); return json(await dashboard(env, req, user)); }
   if (route === '/analytics' && m === 'GET') { need(user, 'reports'); return json(await analytics(env, req, user)); }
   if (route === '/analytics.csv' && m === 'GET') { need(user, 'reports'); return analyticsCsv(env, req, user); }
+  if (route === '/visitors' && m === 'GET') { need(user, 'visitors'); return visitors(env, req); }
+  if (route === '/visitors.csv' && m === 'GET') { need(user, 'visitors'); await auditStmt(env, user, 'Downloaded visitor log', 'visitors', '', new URL(req.url).search.slice(0, 120)).run(); return visitorsCsv(env, req); }
   if (route === '/finance' && m === 'GET') { need(user, 'finance'); return json(await finance(env, req)); }
   if (route === '/pulse' && m === 'GET') {
     r = await DB.prepare("SELECT (SELECT COALESCE(MAX(id), 0) FROM notifications) AS last, (SELECT COUNT(*) FROM notifications WHERE read = 0) AS unread, (SELECT COUNT(*) FROM orders WHERE status = 'pending') AS new_orders, (SELECT COUNT(*) FROM enquiries WHERE status = 'new') AS new_enquiries").first();

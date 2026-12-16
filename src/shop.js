@@ -260,8 +260,9 @@
       }).catch(function () { btn.disabled = false; btn.textContent = 'Send message'; err.textContent = 'We could not send that. Check your connection, or message us on WhatsApp instead.'; });
   });
 
-  /* visit count for the shop's own reports: no cookies, nothing stored on your device */
-  if (navigator.doNotTrack !== '1' && location.hostname === 'shop.enzolhr.com') {
+  /* visit count and visitor log for the shop's own reports (see the Privacy page): no cookies, nothing stored on your device,
+     and nothing sent when the browser asks not to be tracked (Do Not Track or Global Privacy Control) */
+  if (navigator.doNotTrack !== '1' && navigator.globalPrivacyControl !== true && location.hostname === 'shop.enzolhr.com') {
     var src = new URLSearchParams(location.search).get('utm_source') || '';
     fetch('/api/hit', { method: 'POST', keepalive: true, headers: JSONH, body: JSON.stringify({ p: location.pathname, r: document.referrer, s: src }) }).catch(function () {});
   }
