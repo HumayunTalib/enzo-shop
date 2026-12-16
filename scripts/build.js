@@ -427,6 +427,10 @@ ${B && B.enabled === false ? '' : `<section class="wrap sec" id="tailor"><div cl
 /* ---------- data and search-engine files ---------- */
 out('/products.json', JSON.stringify(products.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, status: p.status, image: p.images[0].small || p.images[0].src }))));
 out('/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${pages.map(u => `<url><loc>${u.url}</loc>${u.photos.map(i => `<image:image><image:loc>${i}</image:loc></image:image>`).join('')}</url>`).join('\n')}\n</urlset>\n`);
+// Google Merchant Center feed (see scripts/merchant-feed.js)
+const merchant = require('./merchant-feed').merchantFeed(products, S, specOf);
+out('/google-merchant-feed.xml', merchant.feed);
+if (merchant.skipped.length) console.log(`Left out of the Google Merchant feed:\n- ${merchant.skipped.join('\n- ')}`);
 out('/version.txt', (process.env.DATA_VERSION || 'local') + '\n');
 out('/robots.txt', `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${S.site}/sitemap.xml\n`);
 out('/site.webmanifest', JSON.stringify({

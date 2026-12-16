@@ -46,3 +46,9 @@ npm test
 ```
 
 `npm test` needs Google Chrome.
+
+## Google Merchant Center feed
+
+Every build writes https://shop.enzolhr.com/google-merchant-feed.xml from the same product data (code in `scripts/merchant-feed.js`). Merchant Center reads it once a day, so prices and stock there follow the admin panel. Products with no photo are left out, because Google needs one.
+
+Google needs AI-generated photos to carry the IPTC "AI-generated" tag (DigitalSourceType trainedAlgorithmicMedia). The model photos in `images/products/` carry it. Re-running `npm run images` writes new files without it, so add the tag again afterwards.
