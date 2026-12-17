@@ -173,7 +173,7 @@ const ld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(
 const pages = [];
 function page({ url, title, desc, body, image = '/img/og.jpg', schema = [], index = true, preload = '', price = 0, photos = [], csp = CSP_STRICT, head = '' }) {
   const canonical = S.site + url;
-  if (index) pages.push({ url: canonical, photos });
+  if (index) pages.push({ url: canonical, photos, title, desc });
   const full = title.includes('ENZO') ? title : `${title} | ENZO Textiles`;
   out(url, `<!doctype html>
 <html lang="en">
@@ -432,7 +432,39 @@ const merchant = require('./merchant-feed').merchantFeed(products, S, specOf);
 out('/google-merchant-feed.xml', merchant.feed);
 if (merchant.skipped.length) console.log(`Left out of the Google Merchant feed:\n- ${merchant.skipped.join('\n- ')}`);
 out('/version.txt', (process.env.DATA_VERSION || 'local') + '\n');
-out('/robots.txt', `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${S.site}/sitemap.xml\n`);
+// AI search and answer engines that cite and link to pages are named, so they stay allowed
+// whatever the hosting provider adds above this file.
+const aiSearch = ['OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Perplexity-User', 'Claude-SearchBot', 'Claude-User', 'DuckAssistBot', 'Applebot', 'Bingbot', 'Googlebot'];
+out('/robots.txt', `User-agent: *\nAllow: /\nDisallow: /api/\n\n# AI search and answer engines that cite and link to pages: allowed by name.\n${aiSearch.map(a => `User-agent: ${a}`).join('\n')}\nAllow: /\nDisallow: /api/\n\nSitemap: ${S.site}/sitemap.xml\n`);
+// llms.txt: a plain summary for AI answer engines, rebuilt with the live stock on every deploy.
+{
+  const plain = t => String(t || '').replace(/&amp;/g, '&').replace(/&rsquo;/g, "'").replace(/&[a-z]+;/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const line = u => `- [${plain(u.title)}](${u.url})${u.desc ? ': ' + plain(u.desc) : ''}`;
+  const isP = u => u.url.includes('/products/'), isC = u => u.url.includes('/collections/') || u.url.includes('-lahore/'), isPg = u => u.url.includes('/pages/') || u.url.includes('/bespoke/');
+  const stock = products.filter(p => p.status === 'available');
+  out('/llms.txt', `# ENZO Textiles Shop
+
+> The retail shop of ENZO Textiles, a Lahore textile business since 1996. It sells men's unstitched fabric (shalwar kameez and suiting cloth) made by ENZO, one piece at a time, at direct mill prices, with delivery across Pakistan. Buyers reserve a piece on WhatsApp, pay by ${payBy}, then ENZO arranges delivery or pickup. Wholesale and export buyers go to https://enzolhr.com.
+
+Key facts:
+- Seller: ENZO Textiles, ENZO Tower, Plot 17, Main Westwood Road, Westwood Colony, Lahore, Pakistan.
+- Contact: ${S.email}, WhatsApp +${S.whatsapp}.
+- Pieces in stock right now: ${stock.length} of ${products.length}. Prices are in Pakistani rupees (PKR) and stock changes, so quote the product page, not this file.
+
+## Collections
+${pages.filter(isC).map(line).join('\n')}
+
+## Fabrics
+${pages.filter(isP).map(line).join('\n')}
+
+## Buying and policies
+${pages.filter(isPg).map(line).join('\n')}
+
+## Optional
+- [Shop home](${S.site}/)
+- [ENZO Textiles wholesale and manufacturing](https://enzolhr.com/)
+`);
+}
 out('/site.webmanifest', JSON.stringify({
   id: '/', name: 'ENZO Textiles Shop', short_name: 'ENZO', description: "Men's unstitched fabric from ENZO Textiles, Lahore. Reserve a piece and pay by Raast.",
   start_url: '/?source=app', scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#0A0A0A', categories: ['shopping'], lang: 'en',
