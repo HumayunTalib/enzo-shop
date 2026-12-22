@@ -668,7 +668,7 @@
       html += section('Shop traffic');
       html += '<div class="card"><div class="card-h"><h3>Page views</h3><span class="muted small">' + n0(views) + ' views · counted without cookies</span></div>' + (views ? barChart(t.days, 'views', null, fmtCount) : empty('No visits recorded in this period', '', 'chart')) + '</div>';
       var tl = function (title, rows) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? hbars(rows, function (r) { return r.name; }, function (r) { return r.views; }, function (r) { return n0(r.views); }) : '<p class="muted">No visits recorded in these dates.</p>') + '</div>'; };
-      html += '<div class="grid2">' + tl('Where visitors came from', t.sources) + tl('Most viewed pages', t.pages) + '</div><div class="grid2">' + tl('Visitors by country', t.countries) + tl('Phone or computer', t.devices) + '</div>';
+      html += '<div class="grid2">' + tl('Where page views came from', t.sources) + tl('Most viewed pages', t.pages) + '</div><div class="grid2">' + tl('Page views by country', t.countries) + tl('Phone or computer', t.devices) + '</div>';
       view.innerHTML = html;
       bindRange('analytics');
     });
@@ -685,18 +685,18 @@
     var link = function (extra) { return '#/visitors?p=custom&' + R.qs + extra; };
     return api('/visitors?' + f + '&page=' + pg).then(function (d) {
       var t = d.totals, filt = country || ip;
-      var html = head('Visitors', 'Each visit to the shop with its country, place, IP address and device. Kept for ' + d.keep_days + ' days, then deleted. Visitors whose browser asks not to be tracked are not listed.', rangeBar('visitors', R));
+      var html = head('Visitors', 'Each page view on the shop with its country, place, IP address and device. Kept for ' + d.keep_days + ' days, then deleted. Visitors whose browser asks not to be tracked are not listed. Some search engine and shopping checks use an ordinary browser, so they can appear here too.', rangeBar('visitors', R));
       html += '<form class="tools" id="vf"><input class="search" name="ip" value="' + esc(ip) + '" placeholder="IP address, e.g. 39.45.12.8" aria-label="Show one IP address">' +
         (country ? '<input type="hidden" name="country" value="' + esc(country) + '">' : '') + '<button class="ghost">Show</button>' +
         (filt ? '<a class="small" href="' + link('') + '">Show every visitor</a>' : '') + dl(BASE + '/visitors.csv?' + f, 'Export CSV') + '</form>';
       if (filt) html += '<p class="muted small">Showing ' + (country ? flag(country) + esc(countryName(country)) : '') + (country && ip ? ' · ' : '') + (ip ? 'IP ' + esc(ip) : '') + '</p>';
-      html += '<div class="kpis">' + kpi('Visits', n0(t.visits)) + kpi('Different IP addresses', n0(t.ips), { tip: 'Several people can share one address, for example on the same mobile network or office Wi-Fi.' }) + kpi('Countries', n0(t.countries)) + '</div>';
+      html += '<div class="kpis">' + kpi('Page views', n0(t.visits), { tip: 'One for each page opened, so one person who opens five pages counts five.' }) + kpi('Different IP addresses', n0(t.ips), { tip: 'Several people can share one address, for example on the same mobile network or office Wi-Fi.' }) + kpi('Countries', n0(t.countries)) + '</div>';
       var top = function (title, rows, label, val, href) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? rows.map(function (r) { var inner = '<span>' + label(r) + '</span><span class="num">' + val(r) + '</span>'; return href ? '<a class="hrow" href="' + href(r) + '">' + inner + '</a>' : '<div class="hrow">' + inner + '</div>'; }).join('') : '<p class="muted">No visits in these dates.</p>') + '</div>'; };
       html += '<div class="grid3">' +
         top('Countries', d.countries, function (r) { return flag(r.name) + esc(countryName(r.name)); }, function (r) { return n0(r.visits) + '<span class="sub">' + n0(r.ips) + ' IPs</span>'; }, function (r) { return link('&country=' + encodeURIComponent(r.name || 'XX')); }) +
         top('Cities', d.cities, function (r) { return flag(r.country) + esc(place(r)); }, function (r) { return n0(r.visits); }) +
         top('Devices', d.devices, function (r) { return esc(r.name); }, function (r) { return n0(r.visits); }) + '</div>';
-      html += '<div class="card flush"><div class="card-h"><h3>Every visit</h3><span class="muted small">Newest first · times in Pakistan time</span></div>' +
+      html += '<div class="card flush"><div class="card-h"><h3>Every page view</h3><span class="muted small">Newest first · times in Pakistan time</span></div>' +
         (d.visits.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Country and place</th><th>IP address</th><th>Device</th><th>Page</th><th>Came from</th></tr></thead><tbody>' + d.visits.map(function (v) {
           return '<tr><td class="nowrap">' + when(v.at) + '</td><td>' + flag(v.country) + esc(countryName(v.country)) + (place(v) ? '<span class="sub">' + esc(place(v)) + '</span>' : '') + '</td>' +
             '<td class="nowrap">' + (v.ip ? '<a href="' + link('&ip=' + encodeURIComponent(v.ip)) + '" title="Show every visit from this address">' + esc(v.ip) + '</a>' : '—') + '</td>' +

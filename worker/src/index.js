@@ -8,6 +8,7 @@ import { adminApi, PRINT_JS } from './admin.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { logVisit } from './visitors.js';
+import { countedPath, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
 import hqJs from './admin/hq.ui.js';
 
 const ADMIN = '/secure-admin-portal';
@@ -131,16 +132,14 @@ async function placeOrder(req, env) {
 
 async function hit(req, env) {
   const ua = req.headers.get('user-agent') || '';
-  if (/bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|whatsapp/i.test(ua)) return new Response(null, { status: 204 });
+  if (isBotUa(ua)) return new Response(null, { status: 204 });
   let b; try { b = await body(req, 1000); } catch { return new Response(null, { status: 204 }); }
   const path = text(b.p, 150).split(/[?#]/)[0];
-  // only real shop pages are counted, so made-up paths cannot fill the table
-  if (!/^\/(|bag\/|404\.html|(collections|products|pages)\/[a-z0-9-]{1,80}\/)$/.test(path)) return new Response(null, { status: 204 });
-  let host = ''; try { host = b.r ? new URL(b.r).hostname.replace(/^www\./, '') : ''; } catch {}
-  const utm = text(b.s, 40).toLowerCase().replace(/[^a-z0-9._-]/g, '');
-  const pick = s => /google/.test(s) ? 'Google' : /bing/.test(s) ? 'Bing' : /instagram/.test(s) ? 'Instagram' : /facebook|^fb|\.fb\./.test(s) ? 'Facebook' : /whatsapp|wa\.me/.test(s) ? 'WhatsApp' : /tiktok/.test(s) ? 'TikTok' : /youtube/.test(s) ? 'YouTube' : '';
-  const source = (utm && (pick(utm) || utm)) || (!host ? 'Direct' : host === 'shop.enzolhr.com' ? 'Inside the shop' : host === 'enzolhr.com' ? 'enzolhr.com' : pick(host) || host).slice(0, 40);
-  const device = /ipad|tablet/i.test(ua) ? 'Tablet' : /mobi|android|iphone/i.test(ua) ? 'Phone' : 'Computer';
+  // only real shop pages are counted, so made-up paths cannot fill the table (list in visit-rules.js)
+  if (!countedPath(path)) return new Response(null, { status: 204 });
+  let host = ''; try { host = b.r ? new URL(b.r).hostname : ''; } catch {}
+  const source = sourceOf(text(b.s, 40), host);
+  const device = deviceOf(ua);
   const country = (req.cf && req.cf.country) || '??';
   await env.DB.prepare("INSERT INTO visits (day, path, source, country, device, views) VALUES (date('now', '+5 hours'), ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET views = views + 1").bind(path, source, country, device).run();
   // the owner's visitor log (IP, place, device), kept 90 days; a failure here never stops the count above
