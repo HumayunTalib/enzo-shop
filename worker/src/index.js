@@ -8,6 +8,7 @@ import { adminApi, PRINT_JS } from './admin.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { twoStepOn, newTicket, useTicket, twoStepApi } from './twostep.js';
+import { siteApi, siteContent } from './site.js';
 import { logVisit } from './visitors.js';
 import { countedPath, countedMainPath, SITES, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
 import hqJs from './admin/hq.ui.js';
@@ -38,6 +39,8 @@ async function exportData(env) {
 /* ---------- public API ---------- */
 async function publicApi(req, env, path) {
   const m = req.method;
+  // published enzolhr.com content, read by that site's "Website content" workflow (see site.js)
+  if (path === '/api/site-content' && m === 'GET') return siteContent(env);
   if (path === '/api/stock' && m === 'GET') {
     const list = await catalogue(env);
     return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: p.status_sale === 'available' ? Math.min(p.stock, MAX_PIECES) : 0, max_m: p.price_per_m ? p.stock_m : 0, pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
@@ -206,6 +209,8 @@ async function adminRoute(req, env, path) {
   if (route === '/me' && m === 'GET') return json({ user, role: ROLES[user.role].label, perms: ROLES[user.role].perms });
   const ts = await twoStepApi(req, env, route, m, user, body);
   if (ts) return ts;
+  const site = await siteApi(req, env, route, m, user, body);
+  if (site) return site;
   const hq = await hqApi(req, env, route, m, user);
   if (hq) return hq;
   return adminApi(req, env, route, m, user);

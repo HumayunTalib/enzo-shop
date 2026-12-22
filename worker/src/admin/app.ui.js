@@ -277,6 +277,7 @@
     ['Sales', [['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
     ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
     ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
+    ['Website', [['website', 'enzolhr.com content', 'layout', 'site.content|site.publish']]],
     ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['signin', 'Sign-in security', 'shield', null], ['audit', 'Audit log', 'list', 'audit']]]
   ];
   function buildNav() {
@@ -735,6 +736,94 @@
     });
   };
 
+  /* ================= WEBSITE (enzolhr.com content; see worker/src/site.js) ================= */
+  pages.website = function () {
+    return Promise.all([api('/site'), api('/site/page?path=/').catch(function () { return {}; }), api('/site/history')]).then(function (r) {
+      var d = r[0], home = r[1], hist = r[2].history, B = d.blocks, pub = d.can_publish;
+      var upToDate = d.live_version >= d.version;
+      var html = head('Website content', 'Change parts of enzolhr.com here. Drafts change nothing for visitors. Published changes reach enzolhr.com within about 15 minutes, and every version can be put back.') +
+        '<div class="tools"><span class="tag ' + (upToDate ? 'good' : 'warn') + '">' + (upToDate ? 'enzolhr.com is up to date' : 'enzolhr.com is updating: published changes show within about 15 minutes') + '</span></div>';
+      var state = function (key) {
+        var b = B[key] || {}, out = [];
+        if (b.published) out.push('Live since ' + when(b.published.at) + ' (' + esc(b.published.by) + ')');
+        if (b.draft) out.push('<b>Draft not yet live</b>, saved ' + when(b.draft.at) + ' by ' + esc(b.draft.by));
+        if (!out.length) out.push('Showing the page’s own text');
+        return '<p class="muted small">' + out.join(' · ') + '</p>';
+      };
+      var val = function (key) { var b = B[key] || {}; return (b.draft || b.published || {}).body || null; };
+      var buttons = function (key) {
+        var b = B[key] || {};
+        return '<div class="tools"><button type="submit" data-act="draft" class="ghost">Save draft</button>' + (pub ? '<button type="submit" data-act="publish">Publish</button>' : '') +
+          (b.draft ? '<button type="button" class="ghost" data-discard="' + esc(key) + '">Discard draft</button>' : '') + '<p class="err" role="alert"></p></div>';
+      };
+      // announcement bar
+      var a = val('announcement') || { text: '', link: '', link_text: '' };
+      html += '<form class="card" data-key="announcement"><h3>Announcement bar</h3>' + state('announcement') +
+        '<p class="muted small">A slim navy bar along the bottom of every page. Publish it empty to remove it.</p>' +
+        field('Text', 'text', a.text, 'maxlength="160" placeholder="e.g. PV suiting in stock from 25 December"') +
+        '<div class="row2">' + field('Link (optional)', 'link', a.link, 'maxlength="200" placeholder="/quote/ or https://…"', 'A page on enzolhr.com starting with /, or a full https:// address.') + field('Link words', 'link_text', a.link_text, 'maxlength="30" placeholder="e.g. Ask for prices"') + '</div>' +
+        '<div class="pv" data-pv="announcement" style="margin:8px 0 12px"></div>' + buttons('announcement') + '</form>';
+      // home banner
+      var h = val('hero') || { kicker: home.hero_kicker || '', headline: home.hero_headline || '', lead: home.hero_lead || '' };
+      html += '<form class="card" data-key="hero"><h3>Home page banner</h3>' + state('hero') +
+        field('Small line above the headline', 'kicker', h.kicker, 'maxlength="80"') +
+        area('Headline', 'headline', h.headline, 'maxlength="120" rows="3"', 'Up to 3 lines; each line starts on its own row on large screens.') +
+        area('Paragraph under the headline', 'lead', h.lead, 'maxlength="400" rows="4"') + buttons('hero') + '</form>';
+      // page titles and descriptions
+      var metas = Object.keys(B).filter(function (k) { return k.indexOf('meta:') === 0 && ((B[k].published && (B[k].published.body.title || B[k].published.body.description)) || B[k].draft); });
+      html += '<div class="card flush"><div class="card-h"><h3>Page titles and descriptions</h3><button class="ghost small" id="meta-add">Change a page</button></div>' +
+        '<p class="muted small" style="padding:0 20px">What Google shows for a page: its title (about 60 characters) and description (about 155).</p>' +
+        (metas.length ? '<div class="tbl"><table><thead><tr><th>Page</th><th>Title and description</th><th></th></tr></thead><tbody>' + metas.map(function (k) {
+          var v = val(k);
+          return '<tr><td class="nowrap">' + esc(k.slice(5)) + (B[k].draft ? '<span class="sub">Draft not yet live</span>' : '') + '</td><td>' + esc(v.title || '(page’s own title)') + '<span class="sub">' + esc(v.description || '(page’s own description)') + '</span></td><td class="nowrap"><button class="ghost small" data-meta="' + esc(k.slice(5)) + '">Edit</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted" style="padding:0 20px 16px">No pages changed yet.</p>') + '</div>';
+      // history
+      html += '<div class="card flush"><div class="card-h"><h3>Published versions</h3></div>' + (hist.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Part</th><th>Content</th><th></th></tr></thead><tbody>' + hist.map(function (x) {
+        var live = B[x.block_key] && B[x.block_key].published && JSON.stringify(B[x.block_key].published.body) === JSON.stringify(x.body);
+        var label = x.block_key === 'announcement' ? 'Announcement bar' : x.block_key === 'hero' ? 'Home page banner' : 'Page ' + x.block_key.slice(5);
+        var summary = Object.keys(x.body).map(function (k) { return x.body[k]; }).filter(Boolean).join(' · ') || '(removed)';
+        return '<tr><td class="nowrap">' + when(x.at) + '<span class="sub">' + esc(x.user) + (x.rollback_of ? ' · put back' : '') + '</span></td><td>' + esc(label) + '</td><td class="small">' + esc(summary.slice(0, 160)) + '</td><td class="nowrap">' + (live ? '<span class="tag good">Live</span>' : pub ? '<button class="ghost small" data-rb="' + x.id + '">Put this back</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted" style="padding:0 20px 16px">Nothing published yet.</p>') + '</div>';
+      view.innerHTML = html;
+
+      var pv = function () {
+        var f = $('form[data-key="announcement"]'), t = f.text.value.trim(), l = f.link.value.trim();
+        $('[data-pv="announcement"]').innerHTML = t ? '<div style="background:#1E3585;color:#fff;font-size:14px;padding:12px 16px;text-align:center;border-radius:6px">' + esc(t) + (l ? ' <u><b>' + esc(f.link_text.value.trim() || 'Read more') + '</b></u>' : '') + '</div><p class="muted small">Preview</p>' : '';
+      };
+      $$('form[data-key="announcement"] input').forEach(function (i) { i.oninput = pv; }); pv();
+      $$('form[data-key]').forEach(function (f) {
+        var actBtn = 'draft';
+        $$('button[data-act]', f).forEach(function (b) { b.onclick = function () { actBtn = b.getAttribute('data-act'); }; });
+        bind(f, function (v) {
+          var key = f.getAttribute('data-key'), body = key === 'hero' ? { kicker: v.kicker, headline: v.headline, lead: v.lead } : { text: v.text, link: v.link, link_text: v.link_text };
+          return api(actBtn === 'publish' ? '/site/publish' : '/site/draft', { method: actBtn === 'publish' ? 'POST' : 'PUT', body: { key: key, body: body } });
+        }, function () { toast(actBtn === 'publish' ? 'Published. enzolhr.com shows it within about 15 minutes.' : 'Draft saved. Visitors don’t see it yet.', 'ok'); route(); });
+      });
+      $$('[data-discard]').forEach(function (b) { b.onclick = function () { var key = b.getAttribute('data-discard'); ask('Discard this draft?', 'The live version stays as it is.', 'Discard draft', function () { return api('/site/discard', { method: 'POST', body: { key: key } }); }).then(function (v) { if (v) route(); }); }; });
+      $$('[data-rb]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-rb'); ask('Put this version back?', 'It becomes the live version again; enzolhr.com shows it within about 15 minutes. The current version stays in this list.', 'Put back', function () { return api('/site/rollback', { method: 'POST', body: { publish_id: Number(id) } }); }, false).then(function (v) { if (v) { toast('Put back. enzolhr.com shows it within about 15 minutes.', 'ok'); route(); } }); }; });
+
+      var editMeta = function (path) {
+        var key = 'meta:' + path, cur = val(key);
+        return (cur ? Promise.resolve({ title: cur.title, description: cur.description }) : api('/site/page?path=' + encodeURIComponent(path))).then(function (p) {
+          var snippet = function (box) { var t = $('[name=title]', box).value, dsc = $('[name=description]', box).value; $('.snip', box).innerHTML = '<div style="font-size:18px;color:#1a0dab">' + esc(t || '(page’s own title)') + '</div><div style="font-size:13px;color:#006621">enzolhr.com' + esc(path) + '</div><div style="font-size:13px;color:#545454">' + esc(dsc || '(page’s own description)') + '</div>' + '<p class="muted small">' + t.length + ' / 60 title · ' + dsc.length + ' / 155 description</p>'; };
+          var m = act('Title and description: ' + esc(path), field('Title', 'title', p.title, 'maxlength="70"') + area('Description', 'description', p.description, 'maxlength="170" rows="3"') + '<div class="snip" style="border:1px solid var(--line);border-radius:8px;padding:12px;margin:8px 0"></div>' +
+            '<p class="muted small">' + (pub ? 'Publish makes it live within about 15 minutes. Empty both boxes and publish to go back to the page’s own text.' : 'Your role saves a draft; someone who can publish makes it live.') + '</p>',
+            pub ? 'Publish' : 'Save draft', function (v) { return api(pub ? '/site/publish' : '/site/draft', { method: pub ? 'POST' : 'PUT', body: { key: key, body: { title: v.title, description: v.description } } }); });
+          var box = $('#modal'); $$('input, textarea', box).forEach(function (i) { i.oninput = function () { snippet(box); }; }); snippet(box);
+          return m.then(function (v) { if (v) { toast(pub ? 'Published. enzolhr.com shows it within about 15 minutes.' : 'Draft saved.', 'ok'); route(); } });
+        });
+      };
+      $$('[data-meta]').forEach(function (b) { b.onclick = function () { editMeta(b.getAttribute('data-meta')).catch(fail); }; });
+      $('#meta-add').onclick = function () {
+        var btn = this; busy(btn, true, 'Loading pages…');
+        api('/site/pages').then(function (r) {
+          busy(btn, false);
+          return act('Choose a page', select('Page', 'path', r.pages.map(function (p) { return [p, p === '/' ? 'Home page' : p]; }), '/'), 'Next').then(function (v) { if (v) return editMeta(v.path); });
+        }).catch(function (x) { busy(btn, false); fail(x); });
+      };
+    });
+  };
+
   /* ================= SIGN-IN SECURITY (each person, their own account) ================= */
   pages.signin = function () {
     return api('/two-step').then(function (d) {
@@ -880,7 +969,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', website: 'Website content', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   function route() {
     if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');
