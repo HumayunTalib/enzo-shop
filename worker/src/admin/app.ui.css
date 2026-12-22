@@ -62,6 +62,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 /* ---------- sign in ---------- */
 #login { position: fixed; inset: 0; display: grid; grid-template-columns: 1.1fr 1fr; background: #fff; }
 #login[hidden] { display: none; }
+.login label[hidden], .tools [hidden] { display: none; }
 .login-art { background: var(--side); color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 8vw; }
 .login-art img { width: 200px; height: auto; }
 .login-art p { color: var(--side-t); letter-spacing: .14em; text-transform: uppercase; font-size: 11px; margin-top: 18px; }

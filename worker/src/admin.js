@@ -136,6 +136,25 @@ export async function saveImage(req, env, productId, tag) {
   return json({ id: r.id });
 }
 
+
+/* The users table's role list is fixed by a CHECK rule. Roles added later (the website roles) need it widened, which SQLite
+   does by copying the table. Done once, in one transaction, only when someone is first given a newer role. */
+async function ensureRoleList(env, role) {
+  const t = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").first();
+  if (!t || t.sql.includes(`'${role}'`)) return;
+  const list = Object.keys(ROLES).map(k => `'${k}'`).join(', ');
+  await env.DB.batch([
+    env.DB.prepare('DROP TABLE IF EXISTS users_v6'),
+    env.DB.prepare(`CREATE TABLE users_v6 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN (${list})), pass_hash TEXT NOT NULL, pass_salt TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), last_login_at TEXT)`),
+    env.DB.prepare('INSERT INTO users_v6 (id, username, name, role, pass_hash, pass_salt, active, created_at, last_login_at) SELECT id, username, name, role, pass_hash, pass_salt, active, created_at, last_login_at FROM users'),
+    env.DB.prepare('DROP TABLE users'),
+    env.DB.prepare('ALTER TABLE users_v6 RENAME TO users')
+  ]);
+}
+
 export async function adminApi(req, env, route, m, user) {
   const DB = env.DB, url = new URL(req.url), A = (...a) => auditStmt(env, user, ...a);
   let x, r;
@@ -147,7 +166,8 @@ export async function adminApi(req, env, route, m, user) {
   if (route === '/dashboard' && m === 'GET') { need(user, 'dashboard'); return json(await dashboard(env, req, user)); }
   if (route === '/analytics' && m === 'GET') { need(user, 'reports'); return json(await analytics(env, req, user)); }
   if (route === '/analytics.csv' && m === 'GET') { need(user, 'reports'); return analyticsCsv(env, req, user); }
-  if (route === '/visitors' && m === 'GET') { need(user, 'visitors'); return visitors(env, req); }
+  // owner: everything; website roles with site.analytics: the same figures without IP addresses
+  if (route === '/visitors' && m === 'GET') { if (!can(user, 'visitors')) need(user, 'site.analytics'); return visitors(env, req, { ips: can(user, 'visitors') }); }
   if (route === '/visitors.csv' && m === 'GET') { need(user, 'visitors'); await auditStmt(env, user, 'Downloaded visitor log', 'visitors', '', new URL(req.url).search.slice(0, 120)).run(); return visitorsCsv(env, req); }
   if (route === '/finance' && m === 'GET') { need(user, 'finance'); return json(await finance(env, req)); }
   if (route === '/pulse' && m === 'GET') {
@@ -572,6 +592,7 @@ export async function adminApi(req, env, route, m, user) {
     const b = await body(req), username = text(b.username, 40).toLowerCase(), name = text(b.name, 80), role = String(b.role), pw = String(b.password || '');
     if (!/^[a-z0-9._-]{3,40}$/.test(username) || username === 'owner') throw new Bad(400, 'Usernames use 3 to 40 letters, numbers, dots or dashes, and cannot be "owner".');
     if (!ROLES[role]) throw new Bad(400, 'Choose a role.');
+    await ensureRoleList(env, role);
     if (role === 'super' && user.id !== 0) throw new Bad(403, 'Only the owner account can create a Super Administrator.');
     if (pw.length < 10) throw new Bad(400, 'Passwords need at least 10 characters.');
     if (!name) throw new Bad(400, 'Enter their name.');
@@ -585,6 +606,7 @@ export async function adminApi(req, env, route, m, user) {
     const u = await DB.prepare('SELECT * FROM users WHERE id = ?').bind(Number(x[1])).first();
     if (!u) throw new Bad(404, 'That staff account does not exist.');
     const b = await body(req), role = b.role && ROLES[b.role] ? b.role : u.role, active = b.active === undefined ? u.active : (b.active ? 1 : 0), name = text(b.name ?? u.name, 80);
+    if (role !== u.role) await ensureRoleList(env, role);
     const s = [DB.prepare('UPDATE users SET name = ?, role = ?, active = ? WHERE id = ?').bind(name, role, active, u.id)];
     const what = [];
     if (role !== u.role && (role === 'super' || u.role === 'super') && user.id !== 0) throw new Bad(403, 'Only the owner account can grant or remove Super Administrator.');

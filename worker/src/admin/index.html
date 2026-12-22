@@ -23,6 +23,7 @@
       <h1>Sign in</h1>
       <label>Username<input name="username" autocomplete="username" placeholder="Leave empty for the owner account" maxlength="40"></label>
       <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+      <label id="code-row" hidden>Code from your authenticator app<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="6 digits, or a backup code"></label>
       <p class="err" role="alert"></p>
       <button class="btn wide" data-busy="Signing in…">Sign in</button>
       <p class="muted small">Staff: use the username the owner gave you. Five wrong attempts lock sign-in for 15 minutes, and every sign-in is logged.</p>

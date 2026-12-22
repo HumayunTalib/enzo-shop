@@ -7,7 +7,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var view = $('#view');
   var ME = null, PERMS = [];
-  var can = function (p) { return PERMS.indexOf('*') >= 0 || PERMS.indexOf(p) >= 0; };
+  var can = function (p) { return PERMS.indexOf('*') >= 0 || String(p).split('|').some(function (x) { return PERMS.indexOf(x) >= 0; }); };
 
   /* ---------- formatting ---------- */
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -245,9 +245,24 @@
     clearInterval(start.t);   // stop the minute check, so it cannot interrupt typing here
     $('#app').hidden = true; $('#login').hidden = false;
     $('.err', $('#login')).textContent = msg || '';
-    var f = $('#login-form'); (f.username.value ? f.password : f.username).focus();
+    var f = $('#login-form'); if (TICKET) codeStep(false); (f.username.value ? f.password : f.username).focus();
   }
-  bind($('#login-form'), function (d) { return api('/login', { method: 'POST', body: { username: d.username, password: d.password } }); }, function () { $('#login-form').password.value = ''; start(); });
+  // two-step sign-in: when the password is right and the account has it on, the same form asks for the app's code
+  var TICKET = null;
+  function codeStep(on) {
+    var f = $('#login-form'); TICKET = on ? TICKET : null;
+    $('#code-row').hidden = !on; f.code.required = !!on; f.code.value = '';
+    f.username.closest('label').hidden = !!on; f.password.closest('label').hidden = !!on; f.password.required = !on;
+    $('button', f).textContent = on ? 'Confirm' : 'Sign in';
+    (on ? f.code : f.password).focus();
+  }
+  bind($('#login-form'), function (d) {
+    if (TICKET) return api('/login/code', { method: 'POST', body: { ticket: TICKET, code: d.code } }).catch(function (x) { if (/password again/.test(x.message)) { codeStep(false); } throw x; });
+    return api('/login', { method: 'POST', body: { username: d.username, password: d.password } }).then(function (r) {
+      if (r && r.two_step) { TICKET = r.ticket; codeStep(true); return false; }
+      return r;
+    });
+  }, function () { var f = $('#login-form'); f.password.value = ''; if (TICKET) codeStep(false); start(); });
   $('#logout').onclick = function () { api('/logout', { method: 'POST' }).then(function () { ME = null; showLogin('Signed out.'); }).catch(fail); };
   $('#publish').onclick = function () { var b = this; busy(b, true, 'Publishing…'); api('/publish', { method: 'POST' }).then(function (d) { toast(d.message, 'ok'); }).catch(fail).then(function () { busy(b, false); }); };
   $('#menu-btn').onclick = function () { $('#side').classList.toggle('open'); };
@@ -258,11 +273,11 @@
   });
 
   var NAV = [
-    ['Overview', [['', 'Dashboard', 'home', 'dashboard'], ['analytics', 'Analytics', 'chart', 'reports'], ['visitors', 'Visitors', 'users', 'visitors'], ['notifications', 'Notifications', 'bell', null, 'n-notes']]],
+    ['Overview', [['', 'Dashboard', 'home', 'dashboard'], ['analytics', 'Analytics', 'chart', 'reports'], ['visitors', 'Visitors', 'users', 'visitors|site.analytics'], ['notifications', 'Notifications', 'bell', null, 'n-notes']]],
     ['Sales', [['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
     ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
     ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
-    ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['audit', 'Audit log', 'list', 'audit']]]
+    ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['security', 'Sign-in security', 'shield', null], ['audit', 'Audit log', 'list', 'audit']]]
   ];
   function buildNav() {
     $('#nav').innerHTML = NAV.map(function (g) {
@@ -694,13 +709,13 @@
       html += '<div class="tools"><span class="seg"><a href="' + link('', { site: 'shop' }) + '"' + (site === 'shop' ? ' class="on"' : '') + '>Shop</a><a href="' + link('', { site: 'main' }) + '"' + (site === 'main' ? ' class="on"' : '') + '>enzolhr.com</a></span>' +
         '<span class="seg"><a href="' + link('', { robots: 'hide' }) + '"' + (robots === 'hide' ? ' class="on"' : '') + '>Hide likely robots</a><a href="' + link('', { robots: 'show' }) + '"' + (robots === 'show' ? ' class="on"' : '') + '>Show everything</a></span>' + tip('Likely robots are views from cloud and data-centre networks, such as Google Merchant Center checks and test browsers. Home, office and mobile networks are never hidden.') +
         (h.last_at ? '<span class="tag ' + (h.ok ? 'good' : 'warn') + '">Last view received ' + when(h.last_at) + (h.ok ? '' : ' · none in ' + Math.round(h.hours_since / 24) + ' days') + '</span>' : '<span class="tag warn">No views received yet</span>') + '</div>';
-      html += '<form class="tools" id="vf"><input class="search" name="ip" value="' + esc(ip) + '" placeholder="IP address, e.g. 39.45.12.8" aria-label="Show one IP address">' +
+      if (d.ips_shown) html += '<form class="tools" id="vf"><input class="search" name="ip" value="' + esc(ip) + '" placeholder="IP address, e.g. 39.45.12.8" aria-label="Show one IP address">' +
         (country ? '<input type="hidden" name="country" value="' + esc(country) + '">' : '') + '<button class="ghost">Show</button>' +
         (filt ? '<a class="small" href="' + link('') + '">Show every visitor</a>' : '') + dl(BASE + '/visitors.csv?' + f, 'Export CSV') + '</form>';
       if (filt) html += '<p class="muted small">Showing ' + (country ? flag(country) + esc(countryName(country)) : '') + (country && ip ? ' · ' : '') + (ip ? 'IP ' + esc(ip) : '') + '</p>';
       html += '<div class="kpis">' + kpi('Page views', n0(t.visits), { tip: 'One for each page opened, so one person who opens five pages counts five.' }) +
         kpi('People (est.)', n0(t.people), { tip: 'Each IP address counted once a day. An estimate: several people can share one mobile or office address, and one phone can change address.' }) +
-        kpi('Different IP addresses', n0(t.ips), { tip: 'Several people can share one address, for example on the same mobile network or office Wi-Fi.' }) +
+        kpi(d.ips_shown ? 'Different IP addresses' : 'Different networks', n0(t.ips), { tip: 'Several people can share one address, for example on the same mobile network or office Wi-Fi.' }) +
         kpi('Likely robots', n0(d.robots_total), { sub: robots === 'hide' ? 'hidden from these figures' : 'included in these figures' }) + '</div>';
       var top = function (title, rows, label, val, href) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? rows.map(function (r) { var inner = '<span>' + label(r) + '</span><span class="num">' + val(r) + '</span>'; return href ? '<a class="hrow" href="' + href(r) + '">' + inner + '</a>' : '<div class="hrow">' + inner + '</div>'; }).join('') : '<p class="muted">No visits in these dates.</p>') + '</div>'; };
       html += '<div class="grid3">' +
@@ -708,15 +723,46 @@
         top('Cities', d.cities, function (r) { return flag(r.country) + esc(place(r)); }, function (r) { return n0(r.visits); }) +
         top('Devices', d.devices, function (r) { return esc(r.name); }, function (r) { return n0(r.visits); }) + '</div>';
       html += '<div class="card flush"><div class="card-h"><h3>Every page view</h3><span class="muted small">Newest first · times in Pakistan time</span></div>' +
-        (d.visits.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Country and place</th><th>IP address</th><th>Device</th><th>Page</th><th>Came from</th></tr></thead><tbody>' + d.visits.map(function (v) {
+        (d.visits.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Country and place</th>' + (d.ips_shown ? '<th>IP address</th>' : '') + '<th>Device</th><th>Page</th><th>Came from</th></tr></thead><tbody>' + d.visits.map(function (v) {
           return '<tr><td class="nowrap">' + when(v.at) + (v.likely_bot ? '<span class="sub">Likely robot</span>' : '') + '</td><td>' + flag(v.country) + esc(countryName(v.country)) + (place(v) ? '<span class="sub">' + esc(place(v)) + '</span>' : '') + '</td>' +
-            '<td class="nowrap">' + (v.ip ? '<a href="' + link('&ip=' + encodeURIComponent(v.ip)) + '" title="Show every visit from this address">' + esc(v.ip) + '</a>' : '—') + '</td>' +
+            (d.ips_shown ? '<td class="nowrap">' + (v.ip ? '<a href="' + link('&ip=' + encodeURIComponent(v.ip)) + '" title="Show every visit from this address">' + esc(v.ip) + '</a>' : '—') + '</td>' : '') +
             '<td>' + esc(v.device) + '<span class="sub">' + esc(v.os) + ' · ' + esc(v.browser) + '</span></td><td class="small">' + esc(v.path) + '</td><td class="small">' + esc(v.source) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : empty(filt ? 'No visits match' : 'No visits recorded in these dates', filt ? 'Try other dates or show every visitor.' : (site === 'main' ? 'enzolhr.com views are listed here once its counter is switched on.' : 'Visits are listed here as people open the shop.'), 'users')) +
         (pg || d.more ? '<div class="tools" style="padding:12px 20px">' + (pg ? '<a class="btn ghost small" href="' + link((country ? '&country=' + encodeURIComponent(country) : '') + (ip ? '&ip=' + encodeURIComponent(ip) : '') + '&page=' + (pg - 1)) + '">Newer</a>' : '') + (d.more ? '<a class="btn ghost small" href="' + link((country ? '&country=' + encodeURIComponent(country) : '') + (ip ? '&ip=' + encodeURIComponent(ip) : '') + '&page=' + (pg + 1)) + '">Older</a>' : '') + '</div>' : '') + '</div>';
       view.innerHTML = html;
       bindRange('visitors');
-      $('#vf').onsubmit = function (e) { e.preventDefault(); var v = e.target.ip.value.trim(); location.hash = link((country ? '&country=' + encodeURIComponent(country) : '') + (v ? '&ip=' + encodeURIComponent(v) : '')); };
+      if ($('#vf')) $('#vf').onsubmit = function (e) { e.preventDefault(); var v = e.target.ip.value.trim(); location.hash = link((country ? '&country=' + encodeURIComponent(country) : '') + (v ? '&ip=' + encodeURIComponent(v) : '')); };
+    });
+  };
+
+  /* ================= SIGN-IN SECURITY (each person, their own account) ================= */
+  pages.security = function () {
+    return api('/two-step').then(function (d) {
+      var html = head('Sign-in security', 'Two-step sign-in asks for a 6-digit code from an app on your phone after your password, so a stolen password alone cannot open the admin.');
+      if (d.on) {
+        html += '<div class="card"><h3>Two-step sign-in is on <span class="tag good">On since ' + when(d.since) + '</span></h3><p class="muted">You have ' + d.backup_left + ' unused backup code' + (d.backup_left === 1 ? '' : 's') + '. Each backup code works once, for when your phone is not with you.</p>' +
+          '<div class="tools"><button class="ghost" id="ts-new">Make new backup codes</button><button class="ghost" id="ts-off">Turn off</button></div></div>';
+      } else {
+        html += '<div class="card"><h3>Two-step sign-in is off</h3><p class="muted">You need an authenticator app, such as Google Authenticator or Microsoft Authenticator. Setting up takes about a minute, and you can turn it off again here.</p><div class="tools"><button id="ts-start">Set up</button></div><div id="ts-setup"></div></div>';
+      }
+      view.innerHTML = html;
+      var showCodes = function (codes) {
+        return act('Save your backup codes', '<p class="muted">Each code works once, if your phone is lost or not with you. Write them down or save them somewhere safe now: they are not shown again.</p><pre class="codes" style="font-size:16px;line-height:1.8">' + codes.map(esc).join('\n') + '</pre>', 'I have saved them', null, 'blue', 'Close');
+      };
+      var askCode = function (title, text, okLabel, path, danger) {
+        return act(title, '<p class="muted">' + text + '</p>' + field('Code from your app, or a backup code', 'code', '', 'required inputmode="numeric" autocomplete="one-time-code" maxlength="12"'), okLabel, function (v) { return api(path, { method: 'POST', body: { code: v.code } }).then(function (r) { askCode.r = r; }); }, danger ? 'danger' : 'blue');
+      };
+      if ($('#ts-start')) $('#ts-start').onclick = function () {
+        var b = this; busy(b, true, 'Starting…');
+        api('/two-step/start', { method: 'POST' }).then(function (s) {
+          busy(b, false); b.hidden = true;
+          $('#ts-setup').innerHTML = '<ol class="steps" style="padding-left:20px;line-height:1.7"><li>On your phone, <a href="' + esc(s.url) + '">open this in your authenticator app</a>. On a computer, add an account in the app by hand with this key: <code style="user-select:all;word-break:break-all">' + esc(s.secret.replace(/(.{4})/g, '$1 ').trim()) + '</code> (time-based).</li><li>Type the 6-digit code the app shows for ENZO.</li></ol>' +
+            '<form class="tools" id="ts-confirm"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required placeholder="6-digit code" style="max-width:160px"><button>Turn on</button><p class="err" role="alert"></p></form>';
+          bind($('#ts-confirm'), function (v) { return api('/two-step/confirm', { method: 'POST', body: { code: v.code } }); }, function (r) { showCodes(r.backup_codes).then(function () { toast('Two-step sign-in is on. You will be asked for a code at your next sign-in.', 'ok'); route(); }); });
+        }).catch(function (x) { busy(b, false); fail(x); });
+      };
+      if ($('#ts-new')) $('#ts-new').onclick = function () { askCode('Make new backup codes', 'Your old backup codes stop working.', 'Make new codes', '/two-step/backup').then(function (v) { if (v && askCode.r) showCodes(askCode.r.backup_codes).then(route); }); };
+      if ($('#ts-off')) $('#ts-off').onclick = function () { askCode('Turn off two-step sign-in', 'Your password alone will open the admin again, and your backup codes stop working.', 'Turn off', '/two-step/off', true).then(function (v) { if (v) { toast('Two-step sign-in is off.', 'ok'); route(); } }); };
     });
   };
 
@@ -740,7 +786,7 @@
       view.innerHTML = head('Staff & roles', 'Give each person their own sign-in, so every change is logged with their name. The role decides what they can open.') +
         '<div class="split"><div class="card flush">' + '<div class="tbl"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody><tr><td><b>Owner</b><span class="sub">Leave username empty to sign in</span></td><td>Super Administrator</td><td><span class="tag blue">Active</span></td><td>—</td><td></td></tr>' + d.users.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.username) + '</span></td><td>' + esc(d.roles[u.role]) + '</td><td>' + (u.active ? '<span class="tag blue">Active</span>' : '<span class="tag plain">Deactivated</span>') + '</td><td class="nowrap">' + when(u.last_login_at) + '</td><td><button type="button" class="ghost small" data-u="' + u.id + '">Edit</button></td></tr>'; }).join('') + '</tbody></table></div></div>' +
         '<form class="card" id="uf" autocomplete="off"><h3>Add a staff member</h3>' + field('Full name', 'name', '', 'required maxlength="80" placeholder="e.g. Ali Raza"') + field('Username', 'username', '', 'required pattern="[a-zA-Z0-9._-]{3,40}" title="3 to 40 letters, numbers, dots or dashes" maxlength="40" autocomplete="off" placeholder="e.g. ali.raza"', 'What they type to sign in. Letters, numbers, dots or dashes.') + select('Role', 'role', roles, 'orders', '', 'See what each role can do below.') + field('Password', 'password', '', 'type="password" required minlength="10" autocomplete="new-password"', 'At least 10 characters. Tell them in person, not in a group chat.') + '<p class="err" role="alert"></p><button>Create account</button></form></div>' +
-        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd></dl></div>';
+        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
       bind($('#uf'), function (v) { return api('/users', { method: 'POST', body: v }); }, function () { toast('Account created. They can sign in now.', 'ok'); route(); });
       $$('[data-u]').forEach(function (b) {
         var u = d.users.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0];
@@ -834,7 +880,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', security: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   function route() {
     if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');

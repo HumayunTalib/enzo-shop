@@ -74,10 +74,10 @@ export async function logVisit(req, env, path, source, device, site = 'shop') {
 }
 
 const COLS = ['at', 'country', 'region', 'city', 'ip', 'device', 'os', 'browser', 'path', 'source', 'likely_bot', 'asn'];
-function filters(req) {
+function filters(req, ipsAllowed = true) {
   const R = range(req.url), q = new URL(req.url).searchParams;
   const country = /^[A-Z]{2}$|^XX$|^T1$/.test(q.get('country') || '') ? q.get('country') : '';
-  const ip = text(q.get('ip'), 45).replace(/[^0-9a-fA-F:.]/g, '');
+  const ip = ipsAllowed ? text(q.get('ip'), 45).replace(/[^0-9a-fA-F:.]/g, '') : '';
   const site = q.get('site') === 'main' ? 'main' : 'shop', robots = q.get('robots') === 'show';
   let base = 'site = ? AND at >= ? AND at < ?'; const baseArgs = [site, R.start, R.end];
   let where = base; const args = [...baseArgs];
@@ -87,9 +87,9 @@ function filters(req) {
   return { R, where, args, base, baseArgs, country, ip, site, robots };
 }
 
-export async function visitors(env, req) {
+export async function visitors(env, req, show = { ips: true }) {
   await ensureVisitLog(env);
-  const { R, where, args, base, baseArgs, country, ip, site, robots } = filters(req), DB = env.DB;
+  const { R, where, args, base, baseArgs, country, ip, site, robots } = filters(req, show.ips), DB = env.DB;
   const page = Math.max(0, Math.min(1000, Number(new URL(req.url).searchParams.get('page')) || 0)), size = 100;
   // "people (est.)": each IP address once per Pakistan day. Shared mobile addresses make it low, changing addresses make it high.
   const [tot, countries, cities, devices, rows, bots, last] = await DB.batch([
@@ -107,7 +107,8 @@ export async function visitors(env, req) {
   return json({ range: { from: R.from, to: R.to, days: R.days }, keep_days: KEEP_DAYS, site, robots, country, ip, page, more: list.length > size,
     totals: tot.results[0], robots_hidden: robots ? 0 : bots.results[0].n, robots_total: bots.results[0].n,
     health: { last_at: lastAt, hours_since: hours, ok: hours != null && hours < 48 },
-    countries: countries.results, cities: cities.results, devices: devices.results, visits: list.slice(0, size) });
+    countries: countries.results, cities: cities.results, devices: devices.results, ips_shown: !!show.ips,
+    visits: list.slice(0, size).map(v => show.ips ? v : { ...v, ip: '' }) });
 }
 
 export async function visitorsCsv(env, req) {

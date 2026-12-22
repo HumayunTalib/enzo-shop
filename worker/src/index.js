@@ -7,6 +7,7 @@ import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings
 import { adminApi, PRINT_JS } from './admin.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
+import { twoStepOn, newTicket, useTicket, twoStepApi } from './twostep.js';
 import { logVisit } from './visitors.js';
 import { countedPath, countedMainPath, SITES, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
 import hqJs from './admin/hq.ui.js';
@@ -194,6 +195,7 @@ async function adminRoute(req, env, path) {
     if (req.headers.get('x-enzo-admin') !== '1' || (origin && origin !== new URL(req.url).origin)) throw new Bad(403, 'Refused.');
   }
   if (route === '/login' && m === 'POST') return login(req, env);
+  if (route === '/login/code' && m === 'POST') return loginCode(req, env);
   if (route === '/logout' && m === 'POST') {
     const t = cookieOf(req, COOKIE);
     if (t) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha(t)).run();
@@ -202,6 +204,8 @@ async function adminRoute(req, env, path) {
   const user = await currentUser(req, env);
   if (!user) return isPrint ? new Response('Sign in to the admin first.', { status: 401, headers: PAGE_HEADERS }) : json({ error: 'Sign in again.', signin: true, configured: !!env.ADMIN_PASSWORD }, 401);
   if (route === '/me' && m === 'GET') return json({ user, role: ROLES[user.role].label, perms: ROLES[user.role].perms });
+  const ts = await twoStepApi(req, env, route, m, user, body);
+  if (ts) return ts;
   const hq = await hqApi(req, env, route, m, user);
   if (hq) return hq;
   return adminApi(req, env, route, m, user);
@@ -226,6 +230,27 @@ async function login(req, env) {
     await env.DB.batch([env.DB.prepare('INSERT INTO limits (key) VALUES (?)').bind(key), auditStmt(env, username || 'owner', 'Failed sign-in', 'user', username || 'owner')]);
     throw new Bad(401, 'Wrong username or password.');
   }
+  // two-step sign-in: the password was right, now the code from their authenticator app (see twostep.js)
+  if (await twoStepOn(env, user.id)) {
+    const ticket = await newTicket(env, user.id);
+    await auditStmt(env, user, 'Password accepted, waiting for two-step code', 'user', user.username).run();
+    return json({ two_step: true, ticket });
+  }
+  return startSession(req, env, user, key);
+}
+async function loginCode(req, env) {
+  const key = await tooMany(env, req, 'login', 5, 15, false);
+  if (key === true) throw new Bad(429, 'Too many wrong tries. Wait 15 minutes.');
+  const b = await body(req, 1000);
+  let r;
+  try { r = await useTicket(env, b.ticket, b.code); }
+  catch (e) { await env.DB.batch([env.DB.prepare('INSERT INTO limits (key) VALUES (?)').bind(key), auditStmt(env, 'unknown', 'Failed two-step code', 'user', '')]); throw e; }
+  const user = r.userId === 0 ? (env.ADMIN_PASSWORD ? OWNER : null) : await env.DB.prepare('SELECT * FROM users WHERE id = ? AND active = 1').bind(r.userId).first();
+  if (!user) throw new Bad(401, 'This account can no longer sign in.');
+  if (r.backup) await auditStmt(env, user, 'Used a backup code to sign in', 'user', user.username).run();
+  return startSession(req, env, user, key);
+}
+async function startSession(req, env, user, key) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')"),

@@ -138,7 +138,12 @@ export const ROLES = {
   sales: { label: 'Sales Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries', 'discounts', 'accounts', 'bespoke', 'bespoke.pay'] },
   tailoring: { label: 'Tailoring Manager', perms: ['dashboard', 'bespoke', 'bespoke.manage', 'bespoke.config', 'measurements'] },
   support: { label: 'Support Staff', perms: ['dashboard', 'accounts', 'enquiries', 'bespoke'] },
-  viewer: { label: 'Viewer / Auditor', perms: ['dashboard', 'accounts', 'bespoke', 'audit'] }
+  viewer: { label: 'Viewer / Auditor', perms: ['dashboard', 'accounts', 'bespoke', 'audit'] },
+  // enzolhr.com roles (Website section of the admin). site.content and site.publish open the website editor when it ships;
+  // site.analytics opens Visitors without IP addresses.
+  web_admin: { label: 'Website Administrator', perms: ['dashboard', 'site.content', 'site.publish', 'site.analytics', 'reports'] },
+  web_editor: { label: 'Website Editor', perms: ['dashboard', 'site.content'] },
+  analyst: { label: 'Analyst', perms: ['dashboard', 'reports', 'site.analytics'] }
 };
 export const can = (user, perm) => { const p = (ROLES[user.role] || { perms: [] }).perms; return p.includes('*') || p.includes(perm); };
 export const need = (user, perm) => { if (!can(user, perm)) throw new Bad(403, 'Your role does not allow this.'); };
