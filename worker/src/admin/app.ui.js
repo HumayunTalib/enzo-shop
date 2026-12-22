@@ -676,21 +676,32 @@
 
   /* ================= VISITORS (owner only: IP addresses are personal data) ================= */
   var CN = null; try { CN = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
-  var countryName = function (c) { if (!c) return 'Unknown'; if (c === 'XX') return 'Unknown'; if (c === 'T1') return 'Tor network'; try { return (CN && CN.of(c)) || c; } catch (e) { return c; } };
+  var countryName = function (c) { if (!c) return 'Unknown'; if (c === 'XX' || c === '??') return 'Unknown'; if (c === 'T1') return 'Tor network'; try { return (CN && CN.of(c)) || c; } catch (e) { return c; } };
   var flag = function (c) { return /^[A-Z]{2}$/.test(c || '') && c !== 'XX' && c !== 'T1' ? String.fromCodePoint.apply(null, c.split('').map(function (x) { return 127397 + x.charCodeAt(0); })) + ' ' : ''; };
   var place = function (r) { return [r.city, r.region].filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', '); };
   pages.visitors = function (arg, qs) {
+    // which site and whether likely robots are shown are kept while you change dates
+    var keep = {}; try { keep = JSON.parse(sessionStorage.getItem('enzo_vis') || '{}'); } catch (e) {}
+    var site = (qs.get('site') || keep.site) === 'main' ? 'main' : 'shop', robots = (qs.get('robots') || keep.robots) === 'show' ? 'show' : 'hide';
+    try { sessionStorage.setItem('enzo_vis', JSON.stringify({ site: site, robots: robots })); } catch (e) {}
     var R = getRange(qs), country = qs.get('country') || '', ip = qs.get('ip') || '', pg = Number(qs.get('page')) || 0;
-    var f = R.qs + (country ? '&country=' + encodeURIComponent(country) : '') + (ip ? '&ip=' + encodeURIComponent(ip) : '');
-    var link = function (extra) { return '#/visitors?p=custom&' + R.qs + extra; };
+    var f = R.qs + '&site=' + site + '&robots=' + robots + (country ? '&country=' + encodeURIComponent(country) : '') + (ip ? '&ip=' + encodeURIComponent(ip) : '');
+    var link = function (extra, o) { o = o || {}; return '#/visitors?p=custom&' + R.qs + '&site=' + (o.site || site) + '&robots=' + (o.robots || robots) + extra; };
+    var siteName = site === 'main' ? 'enzolhr.com' : 'the shop';
     return api('/visitors?' + f + '&page=' + pg).then(function (d) {
-      var t = d.totals, filt = country || ip;
-      var html = head('Visitors', 'Each page view on the shop with its country, place, IP address and device. Kept for ' + d.keep_days + ' days, then deleted. Visitors whose browser asks not to be tracked are not listed. Some search engine and shopping checks use an ordinary browser, so they can appear here too.', rangeBar('visitors', R));
+      var t = d.totals, filt = country || ip, h = d.health;
+      var html = head('Visitors', 'Each page view on ' + siteName + ' with its country, place, IP address and device. Kept for ' + d.keep_days + ' days, then deleted. Visitors whose browser asks not to be tracked are not listed.', rangeBar('visitors', R));
+      html += '<div class="tools"><span class="seg"><a href="' + link('', { site: 'shop' }) + '"' + (site === 'shop' ? ' class="on"' : '') + '>Shop</a><a href="' + link('', { site: 'main' }) + '"' + (site === 'main' ? ' class="on"' : '') + '>enzolhr.com</a></span>' +
+        '<span class="seg"><a href="' + link('', { robots: 'hide' }) + '"' + (robots === 'hide' ? ' class="on"' : '') + '>Hide likely robots</a><a href="' + link('', { robots: 'show' }) + '"' + (robots === 'show' ? ' class="on"' : '') + '>Show everything</a></span>' + tip('Likely robots are views from cloud and data-centre networks, such as Google Merchant Center checks and test browsers. Home, office and mobile networks are never hidden.') +
+        (h.last_at ? '<span class="tag ' + (h.ok ? 'good' : 'warn') + '">Last view received ' + when(h.last_at) + (h.ok ? '' : ' · none in ' + Math.round(h.hours_since / 24) + ' days') + '</span>' : '<span class="tag warn">No views received yet</span>') + '</div>';
       html += '<form class="tools" id="vf"><input class="search" name="ip" value="' + esc(ip) + '" placeholder="IP address, e.g. 39.45.12.8" aria-label="Show one IP address">' +
         (country ? '<input type="hidden" name="country" value="' + esc(country) + '">' : '') + '<button class="ghost">Show</button>' +
         (filt ? '<a class="small" href="' + link('') + '">Show every visitor</a>' : '') + dl(BASE + '/visitors.csv?' + f, 'Export CSV') + '</form>';
       if (filt) html += '<p class="muted small">Showing ' + (country ? flag(country) + esc(countryName(country)) : '') + (country && ip ? ' · ' : '') + (ip ? 'IP ' + esc(ip) : '') + '</p>';
-      html += '<div class="kpis">' + kpi('Page views', n0(t.visits), { tip: 'One for each page opened, so one person who opens five pages counts five.' }) + kpi('Different IP addresses', n0(t.ips), { tip: 'Several people can share one address, for example on the same mobile network or office Wi-Fi.' }) + kpi('Countries', n0(t.countries)) + '</div>';
+      html += '<div class="kpis">' + kpi('Page views', n0(t.visits), { tip: 'One for each page opened, so one person who opens five pages counts five.' }) +
+        kpi('People (est.)', n0(t.people), { tip: 'Each IP address counted once a day. An estimate: several people can share one mobile or office address, and one phone can change address.' }) +
+        kpi('Different IP addresses', n0(t.ips), { tip: 'Several people can share one address, for example on the same mobile network or office Wi-Fi.' }) +
+        kpi('Likely robots', n0(d.robots_total), { sub: robots === 'hide' ? 'hidden from these figures' : 'included in these figures' }) + '</div>';
       var top = function (title, rows, label, val, href) { return '<div class="card"><h3>' + title + '</h3>' + (rows.length ? rows.map(function (r) { var inner = '<span>' + label(r) + '</span><span class="num">' + val(r) + '</span>'; return href ? '<a class="hrow" href="' + href(r) + '">' + inner + '</a>' : '<div class="hrow">' + inner + '</div>'; }).join('') : '<p class="muted">No visits in these dates.</p>') + '</div>'; };
       html += '<div class="grid3">' +
         top('Countries', d.countries, function (r) { return flag(r.name) + esc(countryName(r.name)); }, function (r) { return n0(r.visits) + '<span class="sub">' + n0(r.ips) + ' IPs</span>'; }, function (r) { return link('&country=' + encodeURIComponent(r.name || 'XX')); }) +
@@ -698,10 +709,10 @@
         top('Devices', d.devices, function (r) { return esc(r.name); }, function (r) { return n0(r.visits); }) + '</div>';
       html += '<div class="card flush"><div class="card-h"><h3>Every page view</h3><span class="muted small">Newest first · times in Pakistan time</span></div>' +
         (d.visits.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Country and place</th><th>IP address</th><th>Device</th><th>Page</th><th>Came from</th></tr></thead><tbody>' + d.visits.map(function (v) {
-          return '<tr><td class="nowrap">' + when(v.at) + '</td><td>' + flag(v.country) + esc(countryName(v.country)) + (place(v) ? '<span class="sub">' + esc(place(v)) + '</span>' : '') + '</td>' +
+          return '<tr><td class="nowrap">' + when(v.at) + (v.likely_bot ? '<span class="sub">Likely robot</span>' : '') + '</td><td>' + flag(v.country) + esc(countryName(v.country)) + (place(v) ? '<span class="sub">' + esc(place(v)) + '</span>' : '') + '</td>' +
             '<td class="nowrap">' + (v.ip ? '<a href="' + link('&ip=' + encodeURIComponent(v.ip)) + '" title="Show every visit from this address">' + esc(v.ip) + '</a>' : '—') + '</td>' +
             '<td>' + esc(v.device) + '<span class="sub">' + esc(v.os) + ' · ' + esc(v.browser) + '</span></td><td class="small">' + esc(v.path) + '</td><td class="small">' + esc(v.source) + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : empty(filt ? 'No visits match' : 'No visits recorded in these dates', filt ? 'Try other dates or show every visitor.' : 'Visits are listed here as people open the shop.', 'users')) +
+        }).join('') + '</tbody></table></div>' : empty(filt ? 'No visits match' : 'No visits recorded in these dates', filt ? 'Try other dates or show every visitor.' : (site === 'main' ? 'enzolhr.com views are listed here once its counter is switched on.' : 'Visits are listed here as people open the shop.'), 'users')) +
         (pg || d.more ? '<div class="tools" style="padding:12px 20px">' + (pg ? '<a class="btn ghost small" href="' + link((country ? '&country=' + encodeURIComponent(country) : '') + (ip ? '&ip=' + encodeURIComponent(ip) : '') + '&page=' + (pg - 1)) + '">Newer</a>' : '') + (d.more ? '<a class="btn ghost small" href="' + link((country ? '&country=' + encodeURIComponent(country) : '') + (ip ? '&ip=' + encodeURIComponent(ip) : '') + '&page=' + (pg + 1)) + '">Older</a>' : '') + '</div>' : '') + '</div>';
       view.innerHTML = html;
       bindRange('visitors');

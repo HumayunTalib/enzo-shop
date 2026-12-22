@@ -8,7 +8,7 @@ import { adminApi, PRINT_JS } from './admin.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { logVisit } from './visitors.js';
-import { countedPath, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
+import { countedPath, countedMainPath, SITES, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
 import hqJs from './admin/hq.ui.js';
 
 const ADMIN = '/secure-admin-portal';
@@ -130,20 +130,21 @@ async function placeOrder(req, env) {
   return json({ ref, lines: q.lines.map(({ unit_cost, grade, article, category, ...l }) => l), subtotal: q.subtotal, discount: q.discount, code: q.code, shipping: q.shipping, shipping_note: q.shipping_note, total: q.total, hold_hours: hold, raast: S.raast || {}, bank });
 }
 
-async function hit(req, env) {
+// site: 'shop' (shop.enzolhr.com) or 'main' (enzolhr.com, whose only route to this server is /api/hit)
+async function hit(req, env, site = 'shop') {
   const ua = req.headers.get('user-agent') || '';
-  if (isBotUa(ua)) return new Response(null, { status: 204 });
+  if (req.method !== 'POST' || isBotUa(ua)) return new Response(null, { status: 204 });
   let b; try { b = await body(req, 1000); } catch { return new Response(null, { status: 204 }); }
   const path = text(b.p, 150).split(/[?#]/)[0];
-  // only real shop pages are counted, so made-up paths cannot fill the table (list in visit-rules.js)
-  if (!countedPath(path)) return new Response(null, { status: 204 });
+  // only real pages are counted, so made-up paths cannot fill the table (lists in visit-rules.js)
+  if (!(site === 'main' ? countedMainPath(path) : countedPath(path))) return new Response(null, { status: 204 });
   let host = ''; try { host = b.r ? new URL(b.r).hostname : ''; } catch {}
   const source = sourceOf(text(b.s, 40), host);
   const device = deviceOf(ua);
-  const country = (req.cf && req.cf.country) || '??';
-  await env.DB.prepare("INSERT INTO visits (day, path, source, country, device, views) VALUES (date('now', '+5 hours'), ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET views = views + 1").bind(path, source, country, device).run();
+  const country = (req.cf && req.cf.country) || 'XX';
+  await env.DB.prepare(`INSERT INTO ${site === 'main' ? 'main_visits' : 'visits'} (day, path, source, country, device, views) VALUES (date('now', '+5 hours'), ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET views = views + 1`).bind(path, source, country, device).run();
   // the owner's visitor log (IP, place, device), kept 90 days; a failure here never stops the count above
-  try { await logVisit(req, env, path, source, device); } catch (e) { console.error(e); }
+  try { await logVisit(req, env, path, source, device, site); } catch (e) { console.error(e); }
   return new Response(null, { status: 204 });
 }
 
@@ -251,8 +252,10 @@ function withShopHeaders(res) {
 
 export default {
   async fetch(req, env) {
-    const path = new URL(req.url).pathname;
+    const url = new URL(req.url), path = url.pathname;
     try {
+      // enzolhr.com reaches this server only for its visit counter; anything else there is GitHub Pages' to answer
+      if (SITES[url.hostname] === 'main') return path === '/api/hit' ? await hit(req, env, 'main') : await fetch(req);
       if (path === ADMIN || path.startsWith(ADMIN + '/')) return await adminRoute(req, env, path);
       if (path.startsWith('/api/')) return await publicApi(req, env, path);
       return withShopHeaders(await fetch(req)); // not ours: let GitHub Pages answer

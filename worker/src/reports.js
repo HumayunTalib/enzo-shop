@@ -175,7 +175,7 @@ async function analyticsData(env, R, user) {
 
 async function traffic(env, R) {
   const q = col => env.DB.prepare(`SELECT ${col} AS name, SUM(views) AS views FROM visits WHERE day >= ? AND day <= ? GROUP BY ${col} ORDER BY views DESC LIMIT 10`).bind(R.from, R.to);
-  const [days, src, pages, countries, devices] = await env.DB.batch([env.DB.prepare('SELECT day, SUM(views) AS views FROM visits WHERE day >= ? AND day <= ? GROUP BY day').bind(R.from, R.to), q('source'), q('path'), q('country'), q('device')]);
+  const [days, src, pages, countries, devices] = await env.DB.batch([env.DB.prepare('SELECT day, SUM(views) AS views FROM visits WHERE day >= ? AND day <= ? GROUP BY day').bind(R.from, R.to), q('source'), q('path'), q("CASE WHEN country = '??' THEN 'XX' ELSE country END"), q('device')]);
   return { days: R.list.map(d => ({ day: d, views: (days.results.find(x => x.day === d) || {}).views || 0 })), sources: src.results, pages: pages.results, countries: countries.results, devices: devices.results };
 }
 

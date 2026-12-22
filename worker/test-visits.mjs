@@ -2,7 +2,7 @@
      node test-visits.mjs
    Checks that every page the shop build writes is counted, made-up paths are not, and sources are named consistently. */
 import fs from 'fs';
-import { countedPath, isBotUa, sourceOf, deviceOf } from './src/visit-rules.js';
+import { countedPath, countedMainPath, isBotUa, sourceOf, deviceOf, likelyBot } from './src/visit-rules.js';
 
 let pass = 0, failed = 0;
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ok   ' + name); } else { failed++; console.log('  FAIL ' + name + (extra !== undefined ? '  → ' + JSON.stringify(extra) : '')); } };
@@ -44,6 +44,30 @@ console.log('\nDevices');
 ok(deviceOf('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)') === 'Tablet', 'iPad');
 ok(deviceOf('Mozilla/5.0 (Linux; Android 14) Mobile') === 'Phone', 'Android phone');
 ok(deviceOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64)') === 'Computer', 'Windows');
+
+
+console.log('\nenzolhr.com pages');
+for (const p of ['/', '/about.html', '/journal.html', '/journal/best-fabric-shalwar-kameez.html', '/products/', '/products/pv-suiting-fabrics/', '/tools/gsm-calculator/', '/knowledge-centre/cover-factor-and-fabric-balance/', '/quote/', '/international-buyers/'])
+  ok(countedMainPath(p), 'main ' + p);
+for (const p of ['/api/hit', '/journal/a/b.html', '/x/y/', '/products/a/b/c/', '/About.html', '/wp-admin/', '/index.php'])
+  ok(!countedMainPath(p), 'main not ' + p);
+// every page in enzolhr.com's sitemap, when the enzo-platform repo sits beside this one (MAIN_SITEMAP=path to override)
+const smPath = process.env.MAIN_SITEMAP || new URL('../../humayuntalib/enzo-platform/sitemap.xml', import.meta.url);
+if (fs.existsSync(smPath)) {
+  const locs = [...fs.readFileSync(smPath, 'utf8').matchAll(/<loc>https:\/\/enzolhr\.com([^<]*)<\/loc>/g)].map(m => m[1] || '/');
+  const miss = locs.filter(u => !countedMainPath(u));
+  ok(locs.length > 50 && !miss.length, `all ${locs.length} enzolhr.com sitemap pages are counted`, miss.slice(0, 5));
+} else console.log('  skip enzolhr.com sitemap check (repo not beside this one)');
+
+console.log('\nLikely robots');
+ok(likelyBot(15169, '66.249.93.41') === 1, 'Google network');
+ok(likelyBot(396982, '34.67.187.248') === 1, 'Google Cloud test browser');
+ok(likelyBot(16509, '3.5.1.1') === 1, 'Amazon');
+ok(likelyBot(0, '74.125.150.67') === 1, 'older row from a Google address');
+ok(likelyBot(17557, '39.45.107.179') === 0, 'PTCL home line is a person');
+ok(likelyBot(45669, '182.183.126.158') === 0, 'Jazz mobile is a person');
+ok(likelyBot(13335, '172.70.1.1') === 0, 'Cloudflare (iCloud Private Relay, WARP) is not flagged');
+ok(likelyBot(0, '139.135.44.68') === 0, 'older row from a Pakistani address');
 
 console.log(`\n${pass} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

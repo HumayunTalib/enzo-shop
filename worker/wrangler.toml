@@ -1,12 +1,14 @@
-# ENZO shop server: answers only shop.enzolhr.com/api/* and shop.enzolhr.com/secure-admin-portal*.
-# enzolhr.com and every other address are untouched.
+# ENZO shop server: answers shop.enzolhr.com/api/*, shop.enzolhr.com/secure-admin-portal* and enzolhr.com/api/hit.
+# Every other enzolhr.com address is untouched.
 name = "enzo-shop"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
 workers_dev = false
 routes = [
   { pattern = "shop.enzolhr.com/api/*", zone_name = "enzolhr.com" },
-  { pattern = "shop.enzolhr.com/secure-admin-portal*", zone_name = "enzolhr.com" }
+  { pattern = "shop.enzolhr.com/secure-admin-portal*", zone_name = "enzolhr.com" },
+  # enzolhr.com's visit counter only (Visitors > enzolhr.com in the admin). Every other enzolhr.com address stays with GitHub Pages.
+  { pattern = "enzolhr.com/api/hit", zone_name = "enzolhr.com" }
 ]
 
 [vars]
