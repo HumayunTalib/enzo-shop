@@ -280,6 +280,15 @@ function withShopHeaders(res) {
   return r;
 }
 
+// a server error puts one notification in the admin (bell), at most once in 30 minutes for the same address
+async function reportError(env, path, e) {
+  try {
+    const title = 'Server error on ' + String(path).replace(/\d+/g, '#').slice(0, 80);
+    const recent = await env.DB.prepare("SELECT 1 AS x FROM notifications WHERE kind = 'error' AND title = ? AND at > datetime('now', '-30 minutes')").bind(title).first();
+    if (!recent) await notifyStmt(env, 'error', title, text(String(e && e.message || e), 300), '#/notifications').run();
+  } catch (x) { /* never let the alert make things worse */ }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
@@ -292,6 +301,7 @@ export default {
     } catch (e) {
       if (e instanceof Bad) return json({ error: e.message, ...(e.suspended ? { suspended: true } : {}), ...(e.revoked ? { revoked: true } : {}) }, e.status);
       console.error(e && e.stack || e);
+      await reportError(env, path, e);
       return json({ error: 'Something went wrong. Try again in a moment.' }, 500);
     }
   }

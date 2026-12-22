@@ -1,0 +1,32 @@
+name: Tests (admin server)
+
+# Runs the admin server's tests on every change. They use an in-memory database, so nothing touches the live shop.
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/test.yml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Visit counting rules
+        run: node test-visits.mjs
+      - name: Two-step sign-in codes
+        run: node test-twostep.mjs
+      - name: Sign-in, roles and visitors
+        run: node --no-warnings --import ./test-loader.mjs test-signin.mjs
+      - name: Website content
+        run: node --no-warnings --import ./test-loader.mjs test-site.mjs
