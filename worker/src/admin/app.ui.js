@@ -277,7 +277,7 @@
     ['Sales', [['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
     ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
     ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
-    ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['security', 'Sign-in security', 'shield', null], ['audit', 'Audit log', 'list', 'audit']]]
+    ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['signin', 'Sign-in security', 'shield', null], ['audit', 'Audit log', 'list', 'audit']]]
   ];
   function buildNav() {
     $('#nav').innerHTML = NAV.map(function (g) {
@@ -736,7 +736,7 @@
   };
 
   /* ================= SIGN-IN SECURITY (each person, their own account) ================= */
-  pages.security = function () {
+  pages.signin = function () {
     return api('/two-step').then(function (d) {
       var html = head('Sign-in security', 'Two-step sign-in asks for a 6-digit code from an app on your phone after your password, so a stolen password alone cannot open the admin.');
       if (d.on) {
@@ -880,7 +880,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', security: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   function route() {
     if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');
