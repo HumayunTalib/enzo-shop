@@ -30,3 +30,21 @@ fallthrough = true
 
 [observability]
 enabled = true
+
+# Test copy of the admin, on the empty test database enzo-shop-test. Deployed by its own Cloudflare build
+# with "npx wrangler deploy --env test". It answers only at its workers.dev address, never on enzolhr.com,
+# and has no GH_TOKEN, so it can never rebuild the live shop pages. Its owner password is set in Cloudflare.
+[env.test]
+name = "enzo-shop-test"
+workers_dev = true
+routes = []
+
+[env.test.vars]
+GH_REPO = "HumayunTalib/enzo-shop"
+FIREBASE_PROJECT_ID = "enzo-shop-c4fee"
+FIREBASE_API_KEY = "AIzaSyDLhyb_zXYPveexjUivYXmNKMwkGshNyd0"
+
+[[env.test.d1_databases]]
+binding = "DB"
+database_name = "enzo-shop-test"
+database_id = "fd15bde9-865d-4ecb-8149-5bf1f74e8d6e"
