@@ -267,7 +267,7 @@ export async function adminApi(req, env, route, m, user) {
       return json({ ok: true });
     }
   }
-  if ((x = route.match(/^\/images\/(\d+)$/)) && m === 'DELETE') { need(user, 'products'); await DB.prepare('DELETE FROM images WHERE id = ?').bind(Number(x[1])).run(); return json({ ok: true }); }
+  if ((x = route.match(/^\/images\/(\d+)$/)) && m === 'DELETE') { need(user, 'products'); await DB.prepare("DELETE FROM images WHERE id = ? AND (tag IS NULL OR tag != 'site')").bind(Number(x[1])).run(); return json({ ok: true }); }
   if ((x = route.match(/^\/banner\/([a-z0-9-]{1,22})$/)) && m === 'POST' && SLIDE_TAG.test(x[1])) { need(user, 'content'); return saveImage(req, env, null, x[1]); }
   if ((x = route.match(/^\/banner\/([a-z0-9-]{1,22})$/)) && m === 'DELETE' && SLIDE_TAG.test(x[1])) {
     need(user, 'content');

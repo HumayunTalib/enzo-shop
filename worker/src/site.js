@@ -4,7 +4,9 @@
    changed pages and commits them (tools/site-blocks.js there), so the site itself never depends on this server.
 
    Blocks: announcement { text, link, link_text } · hero { kicker, headline, lead } · meta:<page path> { title, description }
-           menu { items: [{ label, link, hidden }], cta_text, cta_link, cta_off } · switches { hide: [home section ids] } */
+           menu { items: [{ label, link, hidden }], cta_text, cta_link, cta_off } · switches { hide: [home section ids] }
+           board { items: [{ kind, name, spec, stock, price, banner, short }] } · facts { items: [{ figure, label }] }
+           photos { hero: { id, w, h, alt }, board: { … } } (from the photo library) · headings { <home section id>: text } */
 import { Bad, json, text, longText, auditStmt, can, need } from './lib.js';
 import { countedMainPath } from './visit-rules.js';
 import { renderPage, previewDocument, PREVIEW_HEADERS, HOME_SECTIONS, ownMenuParts } from './site-render.js';
@@ -20,6 +22,9 @@ export async function ensureSite(env) {
       status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'replaced', 'discarded')),
       author TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), published_at TEXT, published_by TEXT)`),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS site_revisions_key ON site_revisions (block_key, status)'),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_photos (
+      image_id INTEGER PRIMARY KEY, name TEXT NOT NULL, alt TEXT NOT NULL DEFAULT '', w INTEGER NOT NULL, h INTEGER NOT NULL,
+      by TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS site_publishes (
       id INTEGER PRIMARY KEY AUTOINCREMENT, block_key TEXT NOT NULL, revision_id INTEGER NOT NULL, user TEXT NOT NULL,
       at TEXT NOT NULL DEFAULT (datetime('now')), rollback_of INTEGER)`)
@@ -64,6 +69,42 @@ export function cleanBlock(key, b) {
     if (hide.some(x => !HOME_SECTIONS.includes(x))) throw new Bad(400, 'Unknown part of the home page.');
     return { hide: HOME_SECTIONS.filter(x => hide.includes(x)) };
   }
+  if (key === 'board') {
+    const items = (Array.isArray(b.items) ? b.items : []).map(i => i || {}).map(i => ({
+      kind: i.kind === 'finished' ? 'finished' : 'greige', name: one(i.name, 60), spec: one(i.spec, 140), stock: one(i.stock, 40),
+      price: one(i.price, 12).replace(/^rs\.?\s*/i, ''), banner: !!i.banner, short: one(i.short, 40) })).filter(i => i.name || i.price || i.spec);
+    if (!items.length) return { items: [] };   // the page's own board
+    if (items.length > 6) throw new Bad(400, 'The price board can have up to 6 qualities.');
+    for (const i of items) {
+      if (!i.name || !i.price) throw new Bad(400, 'Every quality needs its name and its price per metre.');
+      tooLong(i.name, 60, 'A quality name'); tooLong(i.spec, 140, 'A specification'); tooLong(i.stock, 40, 'A stock line'); tooLong(i.short, 40, 'A banner line');
+      if (!/^[0-9][0-9,]*(\.[0-9]+)?\+?$/.test(i.price)) throw new Bad(400, 'Write each price as rupees per metre, like 290 or 425+.');
+    }
+    if (items.filter(i => i.banner).length > 4) throw new Bad(400, 'Up to 4 qualities can show beside the banner photo.');
+    return { items };
+  }
+  if (key === 'facts') {
+    const items = (Array.isArray(b.items) ? b.items : []).map(f => ({ figure: one(f && f.figure, 20), label: one(f && f.label, 80) })).filter(f => f.figure || f.label);
+    if (!items.length) return { items: [] };
+    if (items.length > 4) throw new Bad(400, 'Up to 4 figures fit under the banner.');
+    for (const f of items) { if (!f.figure || !f.label) throw new Bad(400, 'Every figure needs the number and its words.'); tooLong(f.figure, 20, 'A figure'); tooLong(f.label, 80, 'A figure’s words'); }
+    return { items };
+  }
+  if (key === 'headings') {
+    const out = {};
+    for (const id of HOME_SECTIONS) { const t = one(b[id], 100); if (t) out[id] = tooLong(t, 100, 'A heading'); }
+    return out;
+  }
+  if (key === 'photos') {
+    const out = {};
+    for (const slot of ['hero', 'board']) {
+      const p = b[slot] || {}, id = Number(p.id) || 0;
+      if (!id) continue;
+      out[slot] = { id, alt: tooLong(one(p.alt, 160), 160, 'A photo description') };
+      if (!out[slot].alt) throw new Bad(400, 'Describe each photo in a few words, for people who cannot see it and for Google.');
+    }
+    return out;
+  }
   if (key.startsWith('meta:')) {
     if (!countedMainPath(key.slice(5))) throw new Bad(400, 'Choose a page of enzolhr.com.');
     return { title: tooLong(one(b.title, 70), 70, 'The title'), description: tooLong(one(b.description, 170), 170, 'The description') };
@@ -71,6 +112,17 @@ export function cleanBlock(key, b) {
   throw new Bad(400, 'Unknown part of the site.');
 }
 const isEmpty = body => !Object.values(body).some(v => Array.isArray(v) ? v.length : Boolean(v));
+
+/* A WebP's width and height, read from the file itself (lossy VP8, lossless VP8L or extended VP8X) */
+export function webpSize(b) {
+  const tag = String.fromCharCode(...b.slice(12, 16));
+  if (tag === 'VP8 ' && b.length >= 30) return { w: (b[26] | b[27] << 8) & 0x3fff, h: (b[28] | b[29] << 8) & 0x3fff };
+  if (tag === 'VP8L' && b.length >= 25) return { w: 1 + (b[21] | (b[22] & 0x3f) << 8), h: 1 + (b[22] >> 6 | b[23] << 2 | (b[24] & 0x0f) << 10) };
+  if (tag === 'VP8X' && b.length >= 30) return { w: 1 + (b[24] | b[25] << 8 | b[26] << 16), h: 1 + (b[27] | b[28] << 8 | b[29] << 16) };
+  return null;
+}
+// the photo ids a block uses
+const photoIds = (key, body) => key === 'photos' ? Object.values(body || {}).map(p => p && p.id).filter(Boolean) : [];
 
 async function state(env) {
   const rows = (await env.DB.prepare("SELECT id, block_key, body_json, status, author, created_at, published_at, published_by FROM site_revisions WHERE status IN ('draft', 'published') ORDER BY id").all()).results;
@@ -85,7 +137,7 @@ export async function siteContent(env) {
   await ensureSite(env);
   const { blocks, version } = await state(env), out = {};
   for (const [k, b] of Object.entries(blocks)) if (b.published && !isEmpty(b.published.body)) out[k] = b.published.body;
-  return json({ version, blocks: out }, 200, { 'cache-control': 'no-store' });
+  return json({ version, blocks: out, photos: photoIds('photos', out.photos) }, 200, { 'cache-control': 'no-store' });
 }
 
 const decode = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&rsquo;|&lsquo;/g, "'").replace(/&middot;/g, '·').replace(/&mdash;/g, '—').replace(/&ndash;/g, '–').replace(/&times;/g, '×').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
@@ -117,11 +169,12 @@ export async function siteApi(req, env, route, m, user, body) {
     const use = {}, drafts = [];
     for (const [k, b] of Object.entries(B)) {
       const pick = mode === 'draft' && b.draft ? b.draft : b.published;
-      if (mode === 'draft' && b.draft && (k === 'announcement' || k === 'menu' || k === 'meta:' + p || (p === '/' && (k === 'hero' || k === 'switches')))) drafts.push(k);
+      if (mode === 'draft' && b.draft && (k === 'announcement' || k === 'menu' || k === 'meta:' + p || (p === '/' && ['hero', 'switches', 'board', 'facts', 'photos', 'headings'].includes(k)))) drafts.push(k);
       if (pick && !isEmpty(pick.body)) use[k] = pick.body;
     }
     const label = mode === 'live' ? 'Preview of enzolhr.com' + p + ' as it is live now' : drafts.length ? 'Preview with your drafts. Visitors don’t see this until it is published.' : 'Preview: no drafts on this page, so this is what visitors see';
-    return new Response(previewDocument(renderPage(page, p, use, orig, ownMenu), p, label), { headers: PREVIEW_HEADERS });
+    const shop = new URL(req.url).origin;
+    return new Response(previewDocument(renderPage(page, p, use, orig, ownMenu, id => shop + '/api/img/' + Number(id) + '.webp'), p, label), { headers: PREVIEW_HEADERS });
   }
   if (route === '/site' && m === 'GET') {
     const s = await state(env);
@@ -150,11 +203,66 @@ export async function siteApi(req, env, route, m, user, body) {
       const t = sec && h.match(new RegExp('id="' + sec[1] + '"[^>]*>([\\s\\S]*?)</h[1-6]>'));
       return sec ? { id, title: t ? decode(t[1]) : id } : null;
     }).filter(Boolean);   // only sections the page has
+    if (p === '/') {
+      const part = id => (h.match(new RegExp('<!--#' + id + '-->([\\s\\S]*?)<!--/#' + id + '-->')) || [])[1];
+      const bd = part('home-board') || '';
+      out.board = bd.split('class="hq-item"').slice(1).map(c => ({
+        kind: /hq-tag-f/.test(c) ? 'finished' : 'greige',
+        name: decode((c.match(/<h3>([\s\S]*?)<\/h3>/) || [])[1]), spec: decode((c.match(/class="hq-spec">([\s\S]*?)<\/p>/) || [])[1]),
+        stock: decode((c.match(/class="hq-stock">([\s\S]*?)<\/span>/) || [])[1]),
+        price: decode((c.match(/class="hq-price"><b>([\s\S]*?)<\/b>/) || [])[1]).replace(/^Rs\s*/, ''), banner: false, short: '' }));
+      const rows = [...(part('home-banner-rows') || '').matchAll(/<b>([\s\S]*?)<\/b>(?:<small>([\s\S]*?)<\/small>)?<\/span><em>([\s\S]*?)<\/em>/g)].map(x => ({ name: decode(x[1]), short: decode(x[2]), price: decode(x[3]) }));
+      for (const r of rows) { const c = out.board.find(c => c.name === r.name || c.price === r.price && !c.banner); if (c) { c.banner = true; c.short = r.short; } }
+      out.banner_rows = rows;
+      out.facts = [...(part('home-facts') || '').matchAll(/<div><b>([\s\S]*?)<\/b><span>([\s\S]*?)<\/span><\/div>/g)].map(x => ({ figure: decode(x[1]), label: decode(x[2]) }));
+      out.photos = {};
+      for (const slot of ['hero', 'board']) {
+        const im = (part('home-photo-' + slot) || '').match(/<img src="([^"]*)" alt="([^"]*)"/);
+        if (im) out.photos[slot] = { src: new URL(im[1].replace(/&amp;/g, '&'), SITE + '/').href, alt: decode(im[2]) };
+      }
+      out.headings = Object.fromEntries(HOME_SECTIONS.map(id => [id, decode(part('home-h-' + id))]).filter(x => x[1]));
+    }
     if (p === '/') for (const k of ['kicker', 'headline', 'lead']) {
       const mm = h.match(new RegExp('<!--#hero-' + k + '-->([\\s\\S]*?)<!--/#hero-' + k + '-->'));
       out['hero_' + k] = mm ? (k === 'headline' ? [...mm[1].matchAll(/<span class="hx-l">([\s\S]*?)<\/span>/g)].map(x => decode(x[1])).join('\n') || decode(mm[1]) : decode(mm[1])) : '';
     }
     return json(out);
+  }
+  // the photo library: photos for enzolhr.com, kept here and copied to the site when content that uses them is published
+  if (route === '/site/photos' && m === 'GET') {
+    const rows = (await DB.prepare('SELECT image_id AS id, name, alt, w, h, by, at FROM site_photos ORDER BY image_id DESC').all()).results;
+    const { blocks: B } = await state(env), used = {};
+    for (const [k, b] of Object.entries(B)) for (const st of ['published', 'draft']) if (b[st]) for (const id of photoIds(k, b[st].body)) (used[id] = used[id] || []).push(st);
+    return json({ photos: rows.map(r => ({ ...r, url: '/api/img/' + r.id + '.webp', small: '/api/img/' + r.id + '-800.webp', used: used[r.id] || [] })) });
+  }
+  if (route === '/site/photos' && m === 'POST') {
+    const form = await req.formData();
+    const read = async f => { if (!f || typeof f === 'string' || f.size > 1900000) return null; const b = new Uint8Array(await f.arrayBuffer()); return String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP' ? b : null; };
+    const [big, small] = await Promise.all([read(form.get('big')), read(form.get('small'))]);
+    if (!big || !small) throw new Bad(400, 'Upload a photo under 1.9 MB.');
+    const size = webpSize(big);
+    if (!size || size.w < 400 || size.h < 300) throw new Bad(400, 'The photo is too small. Use one at least 400 × 300 pixels.');
+    const name = one(form.get('name'), 60) || 'Photo', alt = one(form.get('alt'), 160);
+    const r = await DB.prepare("INSERT INTO images (tag, big, small) VALUES ('site', ?, ?) RETURNING id").bind(big, small).first();
+    await DB.batch([
+      DB.prepare('INSERT INTO site_photos (image_id, name, alt, w, h, by) VALUES (?, ?, ?, ?, ?, ?)').bind(r.id, name, alt, size.w, size.h, who),
+      auditStmt(env, user, 'Added a website photo', 'site', 'photo ' + r.id, name)
+    ]);
+    return json({ ok: true, id: r.id, ...size });
+  }
+  let ph;
+  if ((ph = route.match(/^\/site\/photos\/(\d+)$/)) && m === 'DELETE') {
+    const id = Number(ph[1]), { blocks: B } = await state(env);
+    for (const [k, b] of Object.entries(B)) for (const st of ['published', 'draft']) if (b[st] && photoIds(k, b[st].body).includes(id))
+      throw new Bad(409, st === 'published' ? 'This photo is on enzolhr.com now. Choose another photo there first.' : 'A draft uses this photo. Change or discard the draft first.');
+    const row = await DB.prepare('SELECT name FROM site_photos WHERE image_id = ?').bind(id).first();
+    if (!row) throw new Bad(404, 'That photo is not in the library.');
+    await DB.batch([
+      DB.prepare('DELETE FROM site_photos WHERE image_id = ?').bind(id),
+      DB.prepare("DELETE FROM images WHERE id = ? AND tag = 'site'").bind(id),
+      auditStmt(env, user, 'Removed a website photo', 'site', 'photo ' + id, row.name)
+    ]);
+    return json({ ok: true });
   }
   if (route === '/site/history' && m === 'GET') {
     const key = text(q.get('key'), 120);
@@ -164,7 +272,12 @@ export async function siteApi(req, env, route, m, user, body) {
 
   // save a draft, or save and publish in one step
   if ((route === '/site/draft' || route === '/site/publish') && (m === 'PUT' || m === 'POST')) {
-    const b = await body(req, 5000), key = text(b.key, 120), clean = cleanBlock(key, b.body);
+    const b = await body(req, 8000), key = text(b.key, 120), clean = cleanBlock(key, b.body);
+    for (const slot of Object.keys(key === 'photos' ? clean : {})) {
+      const r = await DB.prepare('SELECT w, h FROM site_photos WHERE image_id = ?').bind(clean[slot].id).first();
+      if (!r) throw new Bad(400, 'That photo is no longer in the library. Choose another.');
+      clean[slot] = { id: clean[slot].id, w: r.w, h: r.h, alt: clean[slot].alt };
+    }
     const publish = route === '/site/publish';
     if (publish) need(user, 'site.publish');
     const live = await DB.prepare("SELECT body_json FROM site_revisions WHERE block_key = ? AND status = 'published'").bind(key).first();

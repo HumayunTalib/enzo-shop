@@ -48,6 +48,46 @@ export function switchesStyle(s) {
   const ids = HOME_SECTIONS.filter(x => s && Array.isArray(s.hide) && s.hide.includes(x));
   return ids.length ? '<style>' + ids.map(x => '#' + x).join(',') + '{display:none!important}</style>' : '';
 }
+/* Home page parts set in the ENZO admin: the price board (with the rows beside the banner photo and the quick-enquiry
+   items), the figures under the banner, the two home photos and the section headings. Returns, for each marker on the
+   home page, the markup to put in, or null to keep the page's own. photoSrc(id) gives a photo's address, or null when
+   it is not there (the page then keeps its own photo). */
+const WA_NUMBER = '923126418414';
+const waLink = t => 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(t);
+export function homeParts(blocks, photoSrc) {
+  const out = {};
+  const board = (blocks.board && Array.isArray(blocks.board.items) ? blocks.board.items : []).filter(i => i && i.name && i.price);
+  out['home-board'] = board.length ? '\n' + board.map(i => {
+    const fin = i.kind === 'finished';
+    return '      <div class="hq-item" role="listitem">\n' +
+      '        <div class="hq-top"><span class="hq-tag' + (fin ? ' hq-tag-f' : '') + '">' + (fin ? 'Finished' : 'Greige') + '</span>' + (i.stock ? '<span class="hq-stock">' + esc(i.stock) + '</span>' : '') + '</div>\n' +
+      '        <h3>' + esc(i.name) + '</h3>\n' +
+      (i.spec ? '        <p class="hq-spec">' + esc(i.spec) + '</p>\n' : '') +
+      '        <p class="hq-price"><b>Rs ' + esc(i.price) + '</b><small>per metre</small></p>\n' +
+      '        <div class="hq-links">\n' +
+      '          <a href="#contact" class="btn btn-primary btn-sm" data-quality="' + esc(i.name) + '">Quote this quality</a>\n' +
+      '          <a href="' + esc(waLink('Hi ENZO, is ' + i.name + ' available in stock?')) + '" class="hs-link" target="_blank" rel="noopener noreferrer">Check stock on WhatsApp</a>\n' +
+      '        </div>\n      </div>\n';
+  }).join('') : null;
+  out['home-form-items'] = board.length ? board.map(i => '<option>' + esc(i.name) + '</option>').join('') : null;
+  const rows = board.filter(i => i.banner).slice(0, 4);
+  out['home-banner-rows'] = rows.length ? '\n' + rows.map(i => '        <a class="hx-row" href="' + esc(waLink('Hi ENZO, is ' + i.name + ' available? Please send the lot details.')) + '" target="_blank" rel="noopener noreferrer" data-track="whatsapp_cta_clicked" data-track-label="home_chip"><span><b>' + esc(i.name) + '</b>' + (i.short ? '<small>' + esc(i.short) + '</small>' : '') + '</span><em>' + esc(i.price) + '</em></a>\n').join('') : null;
+
+  const facts = (blocks.facts && Array.isArray(blocks.facts.items) ? blocks.facts.items : []).filter(f => f && f.figure && f.label);
+  out['home-facts'] = facts.length ? '\n' + facts.map(f => '    <div><b>' + esc(f.figure) + '</b><span>' + esc(f.label) + '</span></div>\n').join('') : null;
+
+  const ph = blocks.photos || {}, img = (p, extra) => {
+    const src = p && p.id ? photoSrc(p.id) : null;
+    return src ? '<img src="' + esc(src) + '" alt="' + esc(p.alt || '') + '" width="' + (Number(p.w) || 1600) + '" height="' + (Number(p.h) || 1200) + '"' + extra + '>' : null;
+  };
+  out['home-photo-hero'] = img(ph.hero, ' fetchpriority="high"');
+  out['home-photo-board'] = img(ph.board, ' loading="lazy" decoding="async"');
+
+  const hd = blocks.headings || {};
+  for (const id of HOME_SECTIONS) out['home-h-' + id] = hd[id] ? esc(hd[id]) : null;
+  return out;
+}
+
 export function applyMenu(html, parts) {
   if (!parts) return html;
   for (const k of Object.keys(parts)) {
@@ -72,7 +112,7 @@ export function announcementBar(a) {
     esc(a.text) + (link ? ' <a href="' + esc(link) + '" style="color:#fff;font-weight:600;text-decoration:underline">' + esc(a.link_text || 'Read more') + '</a>' : '') + '</div>' : '';
 }
 
-export function renderPage(html, path, blocks, orig, ownMenu) {
+export function renderPage(html, path, blocks, orig, ownMenu, photoSrc) {
   blocks = blocks || {}; orig = orig || {};
   // page title and description
   const b = blocks['meta:' + path];
@@ -97,6 +137,16 @@ export function renderPage(html, path, blocks, orig, ownMenu) {
       const re = new RegExp('(<!--#hero-' + k + '-->)([\\s\\S]*?)(<!--/#hero-' + k + '-->)');
       const m = html.match(re); if (!m) continue;
       manage(orig, 'hero:' + k, m[2], parts[k], v => { html = html.replace(re, (a, x, y, z) => x + v + z); });
+    }
+  }
+
+  // home page parts: price board, figures, photos, headings
+  if (path === '/') {
+    const parts = homeParts(blocks, photoSrc || (() => null));
+    for (const k of Object.keys(parts)) {
+      const re = new RegExp('(<!--#' + k + '-->)([\\s\\S]*?)(<!--/#' + k + '-->)');
+      const m = html.match(re); if (!m) continue;
+      manage(orig, 'home:' + k, m[2], parts[k], v => { html = html.replace(re, (a, x, y, z) => x + v + z); });
     }
   }
 

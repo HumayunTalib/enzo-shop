@@ -754,8 +754,8 @@
 
   /* ================= WEBSITE (enzolhr.com content; see worker/src/site.js) ================= */
   pages.website = function () {
-    return Promise.all([api('/site'), api('/site/page?path=/').catch(function () { return {}; }), api('/site/history')]).then(function (r) {
-      var d = r[0], home = r[1], hist = r[2].history, B = d.blocks, pub = d.can_publish;
+    return Promise.all([api('/site'), api('/site/page?path=/').catch(function () { return {}; }), api('/site/history'), api('/site/photos').catch(function () { return { photos: [] }; })]).then(function (r) {
+      var d = r[0], home = r[1], hist = r[2].history, B = d.blocks, pub = d.can_publish, lib = r[3].photos;
       var upToDate = d.live_version >= d.version;
       var html = head('Website content', 'Change parts of enzolhr.com here. Drafts change nothing for visitors. Published changes reach enzolhr.com within about 15 minutes, and every version can be put back.') +
         '<div class="tools"><span class="tag ' + (upToDate ? 'good' : 'warn') + '">' + (upToDate ? 'enzolhr.com is up to date' : 'enzolhr.com is updating: published changes show within about 15 minutes') + '</span>' +
@@ -802,6 +802,47 @@
         '<p class="muted small">Switch a section off to hide it from visitors. Its content stays on the page, so switching it back on brings it back as it was.</p>' +
         (secs.length ? secs.map(function (x) { return '<label class="check"><input type="checkbox" data-sec="' + esc(x.id) + '"' + (sw.hide.indexOf(x.id) < 0 ? ' checked' : '') + '> ' + esc(x.title) + '</label>'; }).join('') : '<p class="muted">enzolhr.com didn’t answer, so the sections can’t be listed just now.</p>') +
         buttons('switches') + '</form>';
+      // price board
+      var bv = val('board'), board = bv && bv.items.length ? bv.items : (home.board || []);
+      html += '<form class="card" data-key="board"><h3>Price board</h3>' + state('board') +
+        '<p class="muted small">The qualities, stock and rupees per metre on the home page, up to 6. Tick “Beside the banner” on up to 4 to show them in the box on the banner photo. Their names also fill the quick-enquiry list.</p>' +
+        (!bv && (home.banner_rows || []).length ? '<p class="note grey small">Beside the banner photo today: ' + home.banner_rows.map(function (x) { return esc(x.name) + ' ' + esc(x.price); }).join(' · ') + '. If you tick none below, those rows stay as they are.</p>' : '') +
+        '<div class="board-rows"></div><p><button type="button" class="ghost small" id="board-add">' + icon('plus') + 'Add a quality</button></p>' + buttons('board') + '</form>';
+      // figures under the banner
+      var fv = val('facts'), facts = fv && fv.items.length ? fv.items : (home.facts || []);
+      html += '<form class="card" data-key="facts"><h3>Figures under the banner</h3>' + state('facts') +
+        '<p class="muted small">Up to 4 short figures, like “25,800 m” and what it means. Leave a row empty to drop it.</p>' +
+        [0, 1, 2, 3].map(function (i) { var f = facts[i] || {}; return '<div class="row2 fact-row">' + field('Figure', '', f.figure, 'maxlength="20" data-f="figure" placeholder="e.g. 25,800 m"') + field('What it means', '', f.label, 'maxlength="80" data-f="label"') + '</div>'; }).join('') +
+        buttons('facts') + '</form>';
+      // home photos
+      var pv0 = val('photos') || {}, ownPh = home.photos || {};
+      var slot = function (k, label) {
+        var cur = pv0[k] || {};
+        return '<div class="photo-slot" data-slot="' + k + '"><h4>' + label + '</h4>' +
+          '<label>Photo<select data-f="id"><option value="">The page’s own photo' + (ownPh[k] && !pv0[k] ? ' (' + esc(ownPh[k].alt).slice(0, 50) + ')' : '') + '</option>' +
+          lib.map(function (x) { return '<option value="' + x.id + '"' + (x.id === cur.id ? ' selected' : '') + '>' + esc(x.name) + ' · ' + x.w + '×' + x.h + '</option>'; }).join('') + '</select></label>' +
+          '<img class="thumb slot-pic" alt="" style="width:160px;height:auto;margin:4px 0 8px;display:none">' +
+          field('Describe the photo', '', cur.alt || '', 'maxlength="160" data-f="alt"', 'A few words for people who can’t see it, and for Google.') + '</div>';
+      };
+      html += '<form class="card" data-key="photos"><h3>Home photos</h3>' + state('photos') +
+        '<p class="muted small">Choose from the photo library below. The banner photo is cropped to fill its space, so keep the subject in the middle.</p>' +
+        '<div class="row2">' + slot('hero', 'Banner photo') + slot('board', 'Price board photo') + '</div>' + buttons('photos') + '</form>';
+      // section headings
+      var hv = val('headings') || {}, ownH = home.headings || {};
+      html += '<form class="card" data-key="headings"><h3>Section headings</h3>' + state('headings') +
+        '<p class="muted small">Empty a heading to go back to the page’s own.</p>' +
+        (home.sections || []).map(function (x) { return field({ qualities: 'Price board', products: 'Products', orders: 'Custom orders', stock: 'Stock film', model: 'Made to your spec', story: 'Our story', contact: 'Contact' }[x.id] || esc(x.id), '', hv[x.id] || ownH[x.id] || '', 'maxlength="100" data-h="' + esc(x.id) + '"'); }).join('') +
+        buttons('headings') + '</form>';
+      // photo library
+      html += '<div class="card flush" id="photo-lib"><div class="card-h"><h3>Photo library</h3></div>' +
+        '<form id="lib-up" class="row3" style="padding:0 20px;align-items:end">' +
+        '<label>Photo<input type="file" name="file" accept="image/*" required></label>' + field('Name', 'name', '', 'maxlength="60" placeholder="e.g. Navy suiting close-up"') + field('Describe it', 'alt', '', 'maxlength="160"') +
+        '<p class="err" role="alert"></p><div><button>Upload</button></div></form>' +
+        (lib.length ? '<div class="tbl"><table><tbody>' + lib.map(function (x) {
+          return '<tr><td style="width:96px"><img src="' + esc(x.small) + '" alt="" width="88" style="height:auto;border-radius:6px"></td><td><b>' + esc(x.name) + '</b><span class="sub">' + x.w + ' × ' + x.h + ' · ' + esc(x.by) + ' · ' + when(x.at) + '</span></td><td>' +
+            (x.used.indexOf('published') >= 0 ? '<span class="tag good">On the site</span>' : x.used.length ? '<span class="tag warn">In a draft</span>' : '') + '</td><td class="nowrap">' +
+            (x.used.length ? '' : '<button type="button" class="ghost small" data-delph="' + x.id + '">Remove</button>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted" style="padding:0 20px 16px">No photos yet. Upload one above, then choose it under Home photos.</p>') + '</div>';
       // page titles and descriptions
       var metas = Object.keys(B).filter(function (k) { return k.indexOf('meta:') === 0 && ((B[k].published && (B[k].published.body.title || B[k].published.body.description)) || B[k].draft); });
       html += '<div class="card flush"><div class="card-h"><h3>Page titles and descriptions</h3><button class="ghost small" id="meta-add">Change a page</button></div>' +
@@ -813,9 +854,13 @@
       // history
       html += '<div class="card flush"><div class="card-h"><h3>Published versions</h3></div>' + (hist.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Part</th><th>Content</th><th></th></tr></thead><tbody>' + hist.map(function (x) {
         var live = B[x.block_key] && B[x.block_key].published && JSON.stringify(B[x.block_key].published.body) === JSON.stringify(x.body);
-        var label = x.block_key === 'announcement' ? 'Announcement bar' : x.block_key === 'hero' ? 'Home page banner' : x.block_key === 'menu' ? 'Menu' : x.block_key === 'switches' ? 'Home page sections' : 'Page ' + x.block_key.slice(5);
+        var label = x.block_key === 'announcement' ? 'Announcement bar' : x.block_key === 'hero' ? 'Home page banner' : x.block_key === 'menu' ? 'Menu' : x.block_key === 'switches' ? 'Home page sections' : x.block_key === 'board' ? 'Price board' : x.block_key === 'facts' ? 'Figures under the banner' : x.block_key === 'photos' ? 'Home photos' : x.block_key === 'headings' ? 'Section headings' : 'Page ' + x.block_key.slice(5);
         var summary = x.block_key === 'menu' ? (x.body.items.length ? x.body.items.filter(function (i) { return !i.hidden; }).map(function (i) { return i.label; }).join(' · ') + ' · button: ' + (x.body.cta_off ? 'off' : x.body.cta_text) : '(the site’s own menu)')
           : x.block_key === 'switches' ? (x.body.hide.length ? 'Switched off: ' + x.body.hide.join(', ') : '(all shown)')
+          : x.block_key === 'board' ? (x.body.items.length ? x.body.items.map(function (i) { return i.name + ' Rs ' + i.price; }).join(' · ') : '(the page’s own board)')
+          : x.block_key === 'facts' ? (x.body.items.length ? x.body.items.map(function (f) { return f.figure + ' ' + f.label; }).join(' · ') : '(the page’s own figures)')
+          : x.block_key === 'photos' ? (Object.keys(x.body).map(function (k) { return (k === 'hero' ? 'Banner: ' : 'Price board: ') + x.body[k].alt; }).join(' · ') || '(the page’s own photos)')
+          : x.block_key === 'headings' ? (Object.keys(x.body).map(function (k) { return x.body[k]; }).join(' · ') || '(the page’s own headings)')
           : Object.keys(x.body).map(function (k) { return x.body[k]; }).filter(Boolean).join(' · ') || '(removed)';
         return '<tr><td class="nowrap">' + when(x.at) + '<span class="sub">' + esc(x.user) + (x.rollback_of ? ' · put back' : '') + '</span></td><td>' + esc(label) + '</td><td class="small">' + esc(summary.slice(0, 160)) + '</td><td class="nowrap">' + (live ? '<span class="tag good">Live</span>' : pub ? '<button class="ghost small" data-rb="' + x.id + '">Put this back</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="muted" style="padding:0 20px 16px">Nothing published yet.</p>') + '</div>';
@@ -833,6 +878,10 @@
           var key = f.getAttribute('data-key'), body = key === 'hero' ? { kicker: v.kicker, headline: v.headline, lead: v.lead }
             : key === 'menu' ? { items: $$('.menu-row', f).map(function (r) { return { label: $('[data-f=label]', r).value, link: $('[data-f=link]', r).value, hidden: !$('[data-f=show]', r).checked }; }), cta_text: v.cta_text, cta_link: v.cta_link, cta_off: !!v.cta_off }
             : key === 'switches' ? { hide: $$('[data-sec]', f).filter(function (c) { return !c.checked; }).map(function (c) { return c.getAttribute('data-sec'); }) }
+            : key === 'board' ? { items: $$('.board-row', f).map(function (r) { var g = function (n) { var el = $('[data-f=' + n + ']', r); return el.type === 'checkbox' ? el.checked : el.value; }; return { kind: g('kind'), name: g('name'), spec: g('spec'), stock: g('stock'), price: g('price'), banner: g('banner'), short: g('short') }; }) }
+            : key === 'facts' ? { items: $$('.fact-row', f).map(function (r) { return { figure: $('[data-f=figure]', r).value, label: $('[data-f=label]', r).value }; }) }
+            : key === 'photos' ? (function () { var o = {}; $$('.photo-slot', f).forEach(function (sl) { var id = $('[data-f=id]', sl).value; if (id) o[sl.getAttribute('data-slot')] = { id: Number(id), alt: $('[data-f=alt]', sl).value }; }); return o; })()
+            : key === 'headings' ? (function () { var o = {}; $$('[data-h]', f).forEach(function (i) { var id = i.getAttribute('data-h'), t = i.value.trim(); if (t && (hv[id] || t !== (ownH[id] || ''))) o[id] = t; }); return o; })()
             : { text: v.text, link: v.link, link_text: v.link_text };
           return api(actBtn === 'publish' ? '/site/publish' : '/site/draft', { method: actBtn === 'publish' ? 'POST' : 'PUT', body: { key: key, body: body } });
         }, function () { toast(actBtn === 'publish' ? 'Published. enzolhr.com shows it within about 15 minutes.' : 'Draft saved. Visitors don’t see it yet. Preview a page to see it in place.', 'ok'); route(); });
@@ -857,6 +906,37 @@
           return api('/site/publish', { method: 'POST', body: { key: 'menu', body: { items: [], cta_text: '', cta_link: '', cta_off: false } } });
         }).then(function (v) { if (v) { toast('Done. enzolhr.com shows its own menu within about 15 minutes.', 'ok'); route(); } });
       };
+      var boardBox = $('.board-rows');
+      var brow = function (i) {
+        return '<div class="board-row card" style="padding:12px;margin:0 0 10px;box-shadow:none;border:1px solid var(--line)"><div class="row3">' +
+          select('Kind', '', [['greige', 'Greige'], ['finished', 'Finished']], i.kind || 'greige', 'data-f="kind"') + field('Quality name', '', i.name, 'maxlength="60" data-f="name" placeholder="e.g. Cotton greige 102×84"') + field('Rs per metre', '', i.price, 'maxlength="12" data-f="price" inputmode="decimal" placeholder="290 or 425+"') + '</div>' +
+          '<div class="row2">' + field('Specification', '', i.spec, 'maxlength="140" data-f="spec"') + field('Stock line', '', i.stock, 'maxlength="40" data-f="stock" placeholder="e.g. 7,800 m in stock"') + '</div>' +
+          '<div class="row2" style="align-items:end"><label class="check"><input type="checkbox" data-f="banner"' + (i.banner ? ' checked' : '') + '> Beside the banner</label>' + field('Short line beside the banner', '', i.short, 'maxlength="40" data-f="short" placeholder="e.g. 60s × 60s · 64 in"') + '</div>' +
+          '<div class="tools"><button type="button" class="ghost small" data-bmv="-1" aria-label="Move up">↑</button><button type="button" class="ghost small" data-bmv="1" aria-label="Move down">↓</button><button type="button" class="ghost small" data-brm>Remove</button></div></div>';
+      };
+      var wireBoard = function () {
+        $$('.board-row', boardBox).forEach(function (r) {
+          $$('[data-bmv]', r).forEach(function (b) { b.onclick = function () { var dd = Number(b.getAttribute('data-bmv')), sib = dd < 0 ? r.previousElementSibling : r.nextElementSibling; if (sib) boardBox.insertBefore(dd < 0 ? r : sib, dd < 0 ? sib : r); }; });
+          $('[data-brm]', r).onclick = function () { r.remove(); wireBoard(); };
+        });
+        $('#board-add').disabled = $$('.board-row', boardBox).length >= 6;
+      };
+      boardBox.innerHTML = board.map(brow).join(''); wireBoard();
+      $('#board-add').onclick = function () { boardBox.insertAdjacentHTML('beforeend', brow({})); wireBoard(); };
+      $$('.photo-slot').forEach(function (sl) {
+        var sel = $('[data-f=id]', sl), pic = $('.slot-pic', sl);
+        var show = function () { var x = lib.filter(function (y) { return String(y.id) === sel.value; })[0]; pic.style.display = x ? 'block' : 'none'; if (x) { pic.src = x.small; var a = $('[data-f=alt]', sl); if (!a.value) a.value = x.alt || ''; } };
+        sel.onchange = show; show();
+      });
+      bind($('#lib-up'), function (v, f) {
+        var file = f.elements.file.files[0];
+        if (!file) throw new Error('Choose a photo.');
+        return shrink(file, 1600, 1600, 0).then(function (big) { return shrink(file, 800, 800, 0).then(function (small) {
+          var fd = new FormData(); fd.append('big', big, 'big.webp'); fd.append('small', small, 'small.webp'); fd.append('name', v.name || file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60)); fd.append('alt', v.alt);
+          return api('/site/photos', { method: 'POST', form: fd });
+        }); });
+      }, function () { toast('Photo added to the library. Choose it under Home photos.', 'ok'); route(); });
+      $$('[data-delph]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-delph'); ask('Remove this photo?', 'It is not on the site or in a draft. An older version in the list below that used it would show the page’s own photo if put back.', 'Remove', function () { return api('/site/photos/' + id, { method: 'DELETE' }); }).then(function (v) { if (v) route(); }); }; });
       $$('[data-discard]').forEach(function (b) { b.onclick = function () { var key = b.getAttribute('data-discard'); ask('Discard this draft?', 'The live version stays as it is.', 'Discard draft', function () { return api('/site/discard', { method: 'POST', body: { key: key } }); }).then(function (v) { if (v) route(); }); }; });
       $$('[data-rb]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-rb'); ask('Put this version back?', 'It becomes the live version again; enzolhr.com shows it within about 15 minutes. The current version stays in this list.', 'Put back', function () { return api('/site/rollback', { method: 'POST', body: { publish_id: Number(id) } }); }, false).then(function (v) { if (v) { toast('Put back. enzolhr.com shows it within about 15 minutes.', 'ok'); route(); } }); }; });
 
