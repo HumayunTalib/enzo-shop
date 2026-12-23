@@ -11,6 +11,34 @@ export const longText = (s, max = 2000) => String(s == null ? '' : s).replace(/[
 export const int = (v, min = 0, max = 1e9) => { const n = Math.round(Number(v)); if (v === '' || v == null || !Number.isFinite(n) || n < min || n > max) throw new Bad(400, 'A number is missing or out of range.'); return n; };
 export const optInt = (v, min, max) => v === '' || v == null ? null : int(v, min, max);
 export const num = (v, min, max) => { const n = Number(v); if (v === '' || v == null || !Number.isFinite(n) || n < min || n > max) throw new Bad(400, 'A quantity is missing or out of range.'); return Math.round(n * 100) / 100; };
+/* Metres and pieces, read the way people type them. Metres: "2", "2.5", "3.78", ".78" (= 0.78); up to 2 decimals, never
+   rounded behind anyone's back. Pieces: whole numbers only. Both reject negatives (unless allowed), zero, commas and words. */
+export const parseMetres = (v, signed = false) => {
+  let s = String(v ?? '').trim();
+  const neg = signed && s.startsWith('-'); if (neg) s = s.slice(1).trim();
+  if (s.startsWith('.')) s = '0' + s;
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(s)) return NaN;
+  const cm = Math.round(Number(s) * 100); // whole centimetres, so sums never drift (0.78 + 1.22 = 2.00)
+  return (neg ? -cm : cm) / 100;
+};
+export const metresIn = (v, min, max, signed = false) => {
+  const n = parseMetres(v, signed);
+  if (!Number.isFinite(n)) throw new Bad(400, 'Enter metres as a number with up to 2 decimals, for example 2.5, 3.78 or .78.');
+  if (n === 0) throw new Bad(400, 'Enter a quantity above zero.');
+  if (n < min || n > max) throw new Bad(400, `Enter between ${min} and ${max} metres.`);
+  return n;
+};
+export const piecesIn = (v, min, max) => {
+  const s = String(v ?? '').trim();
+  if (!/^-?\d{1,6}$/.test(s)) throw new Bad(400, 'Pieces are counted in whole numbers, for example 1 or 4.');
+  const n = Number(s);
+  if (n < min || n > max) throw new Bad(400, `Enter between ${min} and ${max} pieces.`);
+  return n;
+};
+// How the shop sells by the metre (admin > Delivery & payment). Defaults keep the rule the shop has always used.
+export const METRE_STEPS = [0.01, 0.05, 0.1, 0.25, 0.5, 1];
+export const metreRule = S => ({ step: METRE_STEPS.includes(S && S.metre_step) ? S.metre_step : 0.5, min: S && S.metre_min > 0 && S.metre_min <= 10 ? S.metre_min : 1 });
+export const onStep = (q, step) => Math.round(q * 100) % Math.round(step * 100) === 0;
 export const slugify = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 export const sha = async s => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
@@ -196,8 +224,9 @@ export async function quote(env, b, accountId = null) {
   for (const i of (Array.isArray(b.items) ? b.items : []).slice(0, 30)) {
     const unit = i.unit === 'metre' ? 'metre' : 'piece';
     const k = String(i.slug || '') + '|' + unit;
-    const qty = unit === 'metre' ? Math.round(Number(i.qty) * 2) / 2 : Math.round(Number(i.qty) || 1);
-    if (Number.isFinite(qty) && qty > 0) want.set(k, (want.get(k) || 0) + qty);
+    // metres are counted in whole centimetres and pieces in whole pieces; anything else is left out, never rounded
+    const qty = unit === 'metre' ? Math.round(parseMetres(i.qty) * 100) : (i.qty == null || i.qty === '' ? 1 : Number(i.qty));
+    if (Number.isInteger(qty) && qty > 0) want.set(k, (want.get(k) || 0) + qty);
   }
   if (!want.size) throw new Bad(400, 'Your bag is empty.');
   const slugs = [...new Set([...want.keys()].map(k => k.split('|')[0]))];
@@ -206,11 +235,12 @@ export async function quote(env, b, accountId = null) {
   for (const [k, qty] of want) {
     const [slug, unit] = k.split('|'), p = rows.find(r => r.slug === slug);
     if (!p) { unavailable.push({ slug, unit, title: slug }); continue; }
-    const base = { product_id: p.id, slug, code: p.code, title: p.title, article: p.article, category: p.quality, colour: p.colour, grade: p.grade, unit, qty };
+    const cm = unit === 'metre' ? qty : 0, base = { product_id: p.id, slug, code: p.code, title: p.title, article: p.article, category: p.quality, colour: p.colour, grade: p.grade, unit, qty: unit === 'metre' ? cm / 100 : qty };
     if (unit === 'metre') {
-      if (!p.price_per_m || qty < 1 || qty > 100) { unavailable.push({ slug, unit, title: p.title }); continue; }
-      if (qty > p.stock_m) { unavailable.push({ slug, unit, title: p.title, left: p.stock_m }); continue; }
-      lines.push({ ...base, price: p.price_per_m, unit_cost: p.cost_per_m, line_total: Math.round(p.price_per_m * qty) });
+      const R = metreRule(S), left = Math.round(p.stock_m * 100);
+      if (!p.price_per_m || cm < Math.round(R.min * 100) || cm > 10000 || !onStep(cm / 100, R.step)) { unavailable.push({ slug, unit, title: p.title }); continue; }
+      if (cm > left) { unavailable.push({ slug, unit, title: p.title, left: left / 100 }); continue; }
+      lines.push({ ...base, price: p.price_per_m, unit_cost: p.cost_per_m, line_total: Math.round(p.price_per_m * cm / 100) });
     } else {
       if (qty > MAX_PIECES || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
       lines.push({ ...base, price: p.price_pkr, unit_cost: p.cost_price, line_total: p.price_pkr * qty });

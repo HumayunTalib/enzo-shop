@@ -26,7 +26,13 @@
     return data;
   }
   function count() { var n = bag().length; $$('[data-count]').forEach(function (e) { var up = n > (+e.textContent || 0); e.hidden = !n; e.textContent = n; if (up) { e.classList.remove('is-pop'); void e.offsetWidth; e.classList.add('is-pop'); } }); }
-  function qtyText(x) { return x.u === 'metre' ? x.q + ' m' : x.q > 1 ? x.q + ' pieces' : ''; }
+  function qtyText(x) { return x.u === 'metre' ? fmtM(x.q) : x.q > 1 ? x.q + ' pieces' : ''; }
+  // Metres as people type them: "2", "2.5", "3.78", ".78" (0.78). Up to 2 decimals, worked in whole centimetres so
+  // 0.78 + 1.22 is exactly 2 m. Returns NaN for anything else (negatives, commas, words). Never rounds.
+  function parseMetres(v) { var s = String(v == null ? '' : v).trim(); if (s.charAt(0) === '.') s = '0' + s; if (!/^\d{1,7}(\.\d{1,2})?$/.test(s)) return NaN; return Math.round(Number(s) * 100) / 100; }
+  function onStep(q, step) { return Math.round(q * 100) % Math.round((step || 0.5) * 100) === 0; }
+  function fmtM(q) { return (Math.round(q * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' m'; }
+  function stepWords(step) { return step === 0.5 ? 'in half metres' : step === 1 ? 'in whole metres' : step === 0.01 ? 'to the centimetre' : 'in steps of ' + step + ' m'; }
 
   function drawBag() {
     return stock().then(function (all) {
@@ -34,7 +40,7 @@
       had.forEach(function (x) {
         var p = all.filter(function (p) { return p.slug === x.s; })[0];
         if (!p) return;
-        if (x.u === 'metre') { if (!live || !p.price_per_m || x.q > p.max_m || x.q < 1) return; items.push({ p: p, u: 'metre', q: x.q, price: Math.round(p.price_per_m * x.q) }); }
+        if (x.u === 'metre') { var q = parseMetres(x.q); if (!live || !p.price_per_m || !(q > 0) || q > p.max_m || q < (p.m_min || 1) || !onStep(q, p.m_step)) return; items.push({ p: p, u: 'metre', q: q, price: Math.round(p.price_per_m * Math.round(q * 100) / 100) }); }
         else { if (p.status !== 'available' || (live && !p.max)) return; var q = Math.max(1, Math.min(x.q || 1, p.max || 1)); items.push({ p: p, u: 'piece', q: q, price: p.price * q }); }
       });
       if (items.length !== had.length || items.some(function (x, i) { return x.q !== had[i].q; })) bag(items.map(function (x) { return { s: x.p.slug, u: x.u, q: x.q }; }));
@@ -83,12 +89,13 @@
     else if (t.nodeName === 'DIALOG') t.close();
     else if ((b = t.closest('[data-rm]'))) { var l = bag(); l.splice(Number(b.getAttribute('data-rm')), 1); bag(l); drawBag(); }
     else if ((b = t.closest('[data-add]'))) {
-      var list = bag(), s = b.getAttribute('data-add'), metre = $('input[name="unit"]:checked'), m = metre && metre.value === 'metre' ? Number($('#metres').value) : 0;
-      if (m) {
-        var mi = $('#metres'), max = Number(mi.max) || 0;
-        mi.setCustomValidity(!(m >= 1) ? 'Enter at least 1 metre.' : max && m > max ? 'Only ' + max + ' m is in stock.' : '');
+      var list = bag(), s = b.getAttribute('data-add'), metre = $('input[name="unit"]:checked'), byM = metre && metre.value === 'metre';
+      if (byM) {
+        var mi = $('#metres'), m = parseMetres(mi.value), max = Number(mi.getAttribute('data-max')) || 0, min = Number(mi.getAttribute('data-min')) || 1, step = Number(mi.getAttribute('data-step')) || 0.5;
+        if (m > 0) mi.value = String(m);
+        mi.setCustomValidity(isNaN(m) ? 'Enter metres as a number, for example 2.5 or 0.78.' : m < min ? 'Enter at least ' + fmtM(min) + '.' : max && m > max ? 'Only ' + fmtM(max) + ' is in stock.' : !onStep(m, step) ? 'We cut ' + stepWords(step) + '. Try ' + fmtM(Math.max(min, Math.floor(m / step) * step)) + ' or ' + fmtM(Math.ceil(m / step) * step) + '.' : '');
         if (!mi.checkValidity()) { mi.reportValidity(); mi.focus(); return; }
-        list = list.filter(function (x) { return !(x.s === s && x.u === 'metre'); }).concat({ s: s, u: 'metre', q: Math.round(m * 2) / 2 });
+        list = list.filter(function (x) { return !(x.s === s && x.u === 'metre'); }).concat({ s: s, u: 'metre', q: m });
       } else if (!list.some(function (x) { return x.s === s && x.u === 'piece'; })) list = list.concat({ s: s, u: 'piece', q: 1 });
       bag(list); count(); document.getElementById('bag').showModal(); drawBag();
     } else if ((b = t.closest('[data-apply]'))) quote();
@@ -102,6 +109,7 @@
     if (t.matches('[data-qty]')) { var l = bag(), i = Number(t.getAttribute('data-qty')); if (l[i]) { l[i].q = Number(t.value); bag(l); drawBag(); } }
     if (form && form.contains(t) && (t.name === 'get' || t.name === 'city')) { var a = $('[data-address]'); if (a) a.hidden = form.elements.get.value === 'Pickup'; quote(); }
     if (t.name === 'unit') { var w = $('#metres-wrap'); if (w) w.hidden = t.value !== 'metre'; }
+    if (t.id === 'metres') { var mv = parseMetres(t.value); if (mv > 0) t.value = String(mv); t.setCustomValidity(''); } // .78 shows as 0.78 once you leave the box
     if (t.name === 'make') { var sb = $('[data-sticky-add]'); if (sb) sb.textContent = t.value === 'piece' ? 'Reserve' : 'Continue'; }
   });
 
@@ -129,7 +137,7 @@
       $$('[data-bsp-total="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price + Number(e.getAttribute('data-tail'))); });
       if (byMetre && !$('#metres')) {
         add.insertAdjacentHTML('beforebegin', '<fieldset class="units"><legend>How would you like to buy it?</legend>' + (piece ? '<label><input type="radio" name="unit" value="piece" checked> Whole piece, ' + money(p.price) + '</label>' : '') +
-          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>How many metres? <span class="muted">(' + p.max_m + ' m in stock, in half metres)</span><input id="metres" type="number" min="1" max="' + p.max_m + '" step="0.5" value="2.5" inputmode="decimal"></label></fieldset>');
+          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>How many metres? <span class="muted">(' + fmtM(p.max_m) + ' in stock, cut ' + stepWords(p.m_step || 0.5) + ')</span><input id="metres" type="text" inputmode="decimal" autocomplete="off" data-min="' + (p.m_min || 1) + '" data-max="' + p.max_m + '" data-step="' + (p.m_step || 0.5) + '" value="' + Math.min(2.5, p.max_m) + '"></label></fieldset>');
         add.textContent = 'Add to bag';
       }
       if (p.pieces != null) $$('[data-pieces]').forEach(function (e) { e.textContent = p.pieces + (p.pieces === 1 ? ' piece' : ' pieces'); });

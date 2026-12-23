@@ -1,5 +1,6 @@
 /* Admin API. Every route checks the signed-in user's role on the server. */
-import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY, SPEC_FIELDS, cleanSpecs } from './lib.js';
+import { resolveSlides, cleanSlides, slideTags, SLIDE_TAG, TONES, BUILTIN } from './slides.js';
+import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY, SPEC_FIELDS, cleanSpecs, metresIn, piecesIn, METRE_STEPS } from './lib.js';
 import { dashboard, analytics, analyticsCsv, finance } from './reports.js';
 import { visitors, visitorsCsv } from './visitors.js';
 import { earnStmts, voucherBackStmts } from './rewards.js';
@@ -18,7 +19,7 @@ function productFields(b, user, old = {}) {
     title: text(b.title, 80), slug: slugify(b.slug || b.title || ''), code: text(b.code, 30).toUpperCase(), article: text(b.article, 60) || null,
     quality: text(b.quality, 60), fabric_type: text(b.fabric_type, 60) || null, finish: text(b.finish, 60) || null, colour: text(b.colour, 40), colour_hex: text(b.colour_hex, 7),
     grade: b.grade === 'A' || b.grade === 'B' ? b.grade : null, status,
-    length_m: b.length_m === '' || b.length_m == null ? null : num(b.length_m, 0.25, 100), price_pkr: int(b.price_pkr, 1, 10000000), price_per_m: optInt(b.price_per_m, 1, 1000000),
+    length_m: b.length_m === '' || b.length_m == null ? null : metresIn(b.length_m, 0.25, 100), price_pkr: int(b.price_pkr, 1, 10000000), price_per_m: optInt(b.price_per_m, 1, 1000000),
     show_stock: b.show_stock ? 1 : 0, visible: b.visible === false || b.visible === 0 ? 0 : 1,
     description: longText(b.description, 1000), note: longText(b.note, 500), sort: int(b.sort || 0, -10000, 10000),
     seo_title: text(b.seo_title, 70) || null, seo_desc: text(b.seo_desc, 170) || null
@@ -57,8 +58,8 @@ async function releaseStmts(env, orderId, user, why) {
   const sales = (await env.DB.prepare("SELECT * FROM stock_moves WHERE order_id = ? AND kind = 'sale' AND product_id IS NOT NULL").bind(orderId).all()).results;
   const s = [];
   for (const m of sales) {
-    s.push(env.DB.prepare(`UPDATE products SET ${m.unit === 'metre' ? 'stock_m = stock_m' : 'stock = stock'} + ? WHERE id = ?`).bind(-m.qty, m.product_id));
-    if (m.thaan_id) s.push(env.DB.prepare('UPDATE thaans SET metres_left = metres_left + ? WHERE id = ?').bind(-m.qty, m.thaan_id));
+    s.push(env.DB.prepare(`UPDATE products SET ${m.unit === 'metre' ? 'stock_m = ROUND(stock_m + ?, 2)' : 'stock = stock + ?'} WHERE id = ?`).bind(-m.qty, m.product_id));
+    if (m.thaan_id) s.push(env.DB.prepare('UPDATE thaans SET metres_left = ROUND(metres_left + ?, 2) WHERE id = ?').bind(-m.qty, m.thaan_id));
     s.push(env.DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) VALUES (?, ?, 'release', ?, ?, ?, ?, ?)").bind(m.product_id, m.thaan_id, m.unit, -m.qty, orderId, why, user.username));
   }
   return s;
@@ -194,7 +195,7 @@ export async function adminApi(req, env, route, m, user) {
   if (route === '/products' && m === 'POST') {
     need(user, 'products');
     const b = await body(req), p = productFields(b, user);
-    const stock = int(b.stock || 0, 0, 100000), stockM = num(b.stock_m || 0, 0, 1000000);
+    const stock = b.stock === '' || b.stock == null || String(b.stock).trim() === '0' ? 0 : piecesIn(b.stock, 0, 100000), stockM = b.stock_m === '' || b.stock_m == null || /^\s*0*(\.0*)?\s*$/.test(String(b.stock_m)) ? 0 : metresIn(b.stock_m, 0, 1000000);
     const keys = Object.keys(p);
     try { r = await DB.prepare(`INSERT INTO products (${keys.join(', ')}, stock, stock_m) VALUES (${keys.map(() => '?').join(', ')}, ?, ?) RETURNING id`).bind(...Object.values(p), stock, stockM).first(); }
     catch (e) { throw new Bad(409, uniqueMsg(e)); }
@@ -259,7 +260,12 @@ export async function adminApi(req, env, route, m, user) {
     }
   }
   if ((x = route.match(/^\/images\/(\d+)$/)) && m === 'DELETE') { need(user, 'products'); await DB.prepare('DELETE FROM images WHERE id = ?').bind(Number(x[1])).run(); return json({ ok: true }); }
-  if ((x = route.match(/^\/banner\/(hero|hero-m)$/)) && m === 'POST') { need(user, 'content'); return saveImage(req, env, null, x[1]); }
+  if ((x = route.match(/^\/banner\/([a-z0-9-]{1,22})$/)) && m === 'POST' && SLIDE_TAG.test(x[1])) { need(user, 'content'); return saveImage(req, env, null, x[1]); }
+  if ((x = route.match(/^\/banner\/([a-z0-9-]{1,22})$/)) && m === 'DELETE' && SLIDE_TAG.test(x[1])) {
+    need(user, 'content');
+    await DB.batch([DB.prepare('DELETE FROM images WHERE tag = ?').bind(x[1]), A('Removed slide photo', 'settings', x[1], '')]);
+    return json({ ok: true });
+  }
 
   /* inventory */
   if (route === '/inventory' && m === 'GET') {
@@ -305,8 +311,8 @@ export async function adminApi(req, env, route, m, user) {
     const unit = b.unit === 'metre' ? 'metre' : 'piece', kind = String(b.kind);
     if (!['receive', 'damage', 'wastage', 'adjust', 'return'].includes(kind)) throw new Bad(400, 'Choose what happened to the stock.');
     if (kind === 'wastage' && unit === 'piece') throw new Bad(400, 'Wastage is recorded in metres.');
-    let qty = unit === 'metre' ? num(b.qty, -100000, 100000) : int(b.qty, -100000, 100000);
-    if (!qty) throw new Bad(400, 'Enter a quantity.');
+    let qty = unit === 'metre' ? metresIn(b.qty, -100000, 100000, kind === 'adjust') : piecesIn(b.qty, kind === 'adjust' ? -100000 : 1, 100000);
+    if (!qty) throw new Bad(400, 'Enter a quantity above zero.');
     if (kind !== 'adjust') qty = ['damage', 'wastage'].includes(kind) ? -Math.abs(qty) : Math.abs(qty);
     const note = longText(b.note, 300);
     if (kind === 'adjust' && note.length < 3) throw new Bad(400, 'Give a reason for the adjustment.');
@@ -315,8 +321,8 @@ export async function adminApi(req, env, route, m, user) {
     if (thaan && unit !== 'metre') throw new Bad(400, 'Thaans are counted in metres.');
     const col = unit === 'metre' ? 'stock_m' : 'stock', current = p[col];
     const s = [
-      DB.prepare(`UPDATE products SET ${col} = ${col} + ?, updated_at = datetime('now') WHERE id = ?`).bind(qty, id),
-      ...(thaan ? [DB.prepare('UPDATE thaans SET metres_left = metres_left + ? WHERE id = ?').bind(qty, thaan.id)] : []),
+      DB.prepare(`UPDATE products SET ${col} = ${col === 'stock_m' ? 'ROUND(stock_m + ?, 2)' : 'stock + ?'}, updated_at = datetime('now') WHERE id = ?`).bind(qty, id),
+      ...(thaan ? [DB.prepare('UPDATE thaans SET metres_left = ROUND(metres_left + ?, 2) WHERE id = ?').bind(qty, thaan.id)] : []),
       DB.prepare('INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, note, user) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, thaan ? thaan.id : null, kind, unit, qty, note, user.username),
       A(`Stock ${kind}`, 'product', id, `${p.title}${thaan ? ' thaan ' + thaan.code : ''}: ${qty > 0 ? '+' : ''}${qty} ${unit === 'metre' ? 'm' : 'pieces'}${note ? ' (' + note + ')' : ''}`)
     ];
@@ -331,15 +337,16 @@ export async function adminApi(req, env, route, m, user) {
     const b = await body(req), id = int(b.product_id, 1);
     const p = await DB.prepare('SELECT title FROM products WHERE id = ?').bind(id).first();
     if (!p) throw new Bad(404, 'That product does not exist.');
-    const code = text(b.code, 40).toUpperCase(), metres = num(b.metres, 0.5, 10000), grade = b.grade === 'B' ? 'B' : 'A';
+    const code = text(b.code, 40).toUpperCase(), metres = metresIn(b.metres, 0.5, 10000), grade = b.grade === 'B' ? 'B' : 'A';
     if (code.length < 2) throw new Bad(400, 'Enter the thaan number.');
     const cost = can(user, 'products.cost') ? optInt(b.cost_per_m, 0, 1000000) : null;
+    // one transaction: the thaan, the product's metres and the log row are saved together or not at all
     try {
-      const t = await DB.prepare('INSERT INTO thaans (product_id, code, grade, metres_in, metres_left, cost_per_m, location, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id').bind(id, code, grade, metres, metres, cost, text(b.location, 60), longText(b.note, 300)).first();
       await DB.batch([
-        DB.prepare("UPDATE products SET stock_m = stock_m + ?, updated_at = datetime('now') WHERE id = ?").bind(metres, id),
-        DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, note, user) VALUES (?, ?, 'receive', 'metre', ?, ?, ?)").bind(id, t.id, metres, `Thaan ${code} received, grade ${grade}`, user.username),
-        A('Received thaan', 'thaan', t.id, `${p.title}: thaan ${code}, ${metres} m, grade ${grade}`)
+        DB.prepare('INSERT INTO thaans (product_id, code, grade, metres_in, metres_left, cost_per_m, location, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, code, grade, metres, metres, cost, text(b.location, 60), longText(b.note, 300)),
+        DB.prepare("UPDATE products SET stock_m = ROUND(stock_m + ?, 2), updated_at = datetime('now') WHERE id = ?").bind(metres, id),
+        DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, note, user) SELECT ?, id, 'receive', 'metre', ?, ?, ? FROM thaans WHERE code = ?").bind(id, metres, `Thaan ${code} received, grade ${grade}`, user.username, code),
+        A('Received thaan', 'thaan', code, `${p.title}: thaan ${code}, ${metres} m, grade ${grade}`)
       ]);
     } catch (e) { throw new Bad(409, /UNIQUE/i.test(e.message) ? 'That thaan number is already recorded.' : e.message); }
     return json({ ok: true });
@@ -559,25 +566,34 @@ export async function adminApi(req, env, route, m, user) {
     const pick = t => { const b = banner.find(i => i.tag === t); return b ? imgUrls(b).src : t === 'hero' ? '/img/hero.webp' : '/img/hero-m.webp'; };
     if (!can(user, 'settings')) { delete S.bank; delete S.raast; }
     const arts = (await DB.prepare("SELECT DISTINCT COALESCE(NULLIF(article, ''), quality) AS a FROM products ORDER BY a").all()).results.map(r => r.a).filter(Boolean);
-    return json({ ...S, _banner: { hero: pick('hero'), 'hero-m': pick('hero-m') }, _publish: !!env.GH_TOKEN, _articles: arts, _spec_fields: SPEC_FIELDS });
+    return json({ ...S, _slides: await resolveSlides(env, S), _slide_opts: { tones: TONES, builtin: BUILTIN }, _banner: { hero: pick('hero'), 'hero-m': pick('hero-m') }, _publish: !!env.GH_TOKEN, _articles: arts, _spec_fields: SPEC_FIELDS });
   }
   if (route === '/settings' && m === 'PUT') {
     const b = await body(req, 50000), S = await getSettings(env), changed = [];
-    const content = ['announcements', 'hero', 'collections', 'specs'].some(k => b[k]), settings = ['hold_hours', 'low_stock', 'low_stock_m', 'shipping', 'raast', 'bank', 'whatsapp'].some(k => b[k] != null);
+    const content = ['announcements', 'hero', 'slides', 'collections', 'specs'].some(k => b[k]), settings = ['hold_hours', 'low_stock', 'low_stock_m', 'metre_step', 'metre_min', 'shipping', 'raast', 'bank', 'whatsapp'].some(k => b[k] != null);
     if (content) need(user, 'content');
     if (settings) need(user, 'settings');
     if (b.announcements) { S.announcements = b.announcements.map(a => text(a, 90)).filter(Boolean).slice(0, 8); changed.push('announcements'); }
     if (b.hero) { S.hero = { ...S.hero, label: text(b.hero.label, 80), headline: text(b.hero.headline, 40), button: text(b.hero.button, 30), link: /^\/[a-z0-9\/-]*$/.test(b.hero.link) ? b.hero.link : S.hero.link, image_alt: text(b.hero.image_alt, 120) }; changed.push('homepage banner'); }
+    let dropTags = [];
+    if (b.slides) {
+      const before = (Array.isArray(S.slides) ? S.slides : []).map(s => s.id), next = cleanSlides(b.slides);
+      // photos of slides that were removed go too, so nothing is left behind to reappear later
+      dropTags = before.filter(id => id !== 'hero' && !next.some(s => s.id === id)).flatMap(slideTags);
+      S.slides = next; changed.push('home page slides (' + next.filter(s => s.on).length + ' shown)');
+    }
     if (b.collections) { for (const [k, v] of Object.entries(b.collections)) S.collections[text(k, 60)] = { ...S.collections[k], title: text(v.title, 80), intro: longText(v.intro, 400) }; changed.push('category pages'); }
     if (b.specs) { S.specs = { ...S.specs, ...cleanSpecs(b.specs) }; changed.push('fabric specs'); }
     if (b.hold_hours != null) { S.hold_hours = int(b.hold_hours, 1, 240); changed.push('hold hours'); }
     if (b.low_stock != null) { S.low_stock = int(b.low_stock, 0, 1000); changed.push('low stock level'); }
     if (b.low_stock_m != null) { S.low_stock_m = int(b.low_stock_m, 0, 100000); changed.push('low metres level'); }
+    if (b.metre_step != null) { const st = Number(b.metre_step); if (!METRE_STEPS.includes(st)) throw new Bad(400, 'Choose how customers can buy metres from the list.'); if (st !== (S.metre_step || 0.5)) { S.metre_step = st; changed.push('metre steps ' + st + ' m'); } }
+    if (b.metre_min != null) { const mn = metresIn(b.metre_min, 0.01, 10); if (mn !== (S.metre_min || 1)) { S.metre_min = mn; changed.push('smallest metre order ' + mn + ' m'); } }
     if (b.shipping) { S.shipping = { default_fee: optInt(b.shipping.default_fee, 0, 100000), free_over: optInt(b.shipping.free_over, 1, 100000000), rates: (b.shipping.rates || []).filter(r => r && text(r.city, 60)).slice(0, 100).map(r => ({ city: text(r.city, 60), fee: optInt(r.fee, 0, 100000) })) }; changed.push('delivery charges'); }
     if (b.raast) { S.raast = { account_title: text(b.raast.account_title, 80), raast_id: text(b.raast.raast_id, 40) }; changed.push('Raast details'); }
     if (b.bank) { S.bank = checkBank(b.bank); changed.push('bank details'); }
     if (b.whatsapp) { const w = String(b.whatsapp).replace(/\D/g, ''); if (!/^92\d{10}$/.test(w)) throw new Bad(400, 'WhatsApp number must look like 923001234567.'); S.whatsapp = w; changed.push('WhatsApp number'); }
-    await DB.batch([DB.prepare("INSERT INTO settings (key, value) VALUES ('shop', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(S)), A('Changed settings', 'settings', '', changed.join(', '))]);
+    await DB.batch([DB.prepare("INSERT INTO settings (key, value) VALUES ('shop', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(S)), A('Changed settings', 'settings', '', changed.join(', ')), ...dropTags.map(t => DB.prepare('DELETE FROM images WHERE tag = ?').bind(t))]);
     return json({ ok: true });
   }
 

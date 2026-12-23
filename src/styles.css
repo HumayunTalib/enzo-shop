@@ -678,3 +678,7 @@ body { background: var(--bg); color: var(--ink); }
 
 /* Lahore page: keep its WhatsApp button to its own width on wider screens */
 .lq-a { margin-top: 18px; } @media (min-width: 560px) { .lq-a .btn { display: inline-flex; width: auto; } }
+
+/* SECTION: hero carousel photos. A <picture> (phone photo + computer photo) must not break the photo box. */
+.hc-m picture { display: contents; }
+.hc:not([data-carousel]) .hc-t { padding-bottom: 32px; }

@@ -259,23 +259,29 @@ const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u 
 const featured = qualities.find(q => RESTOCKED.has(q.name)) || qualities[0];
 const ayrishLink = featured ? featured.url : '/collections/all/';
 const pvQ = qualities.find(q => q !== featured && /pv/i.test(q.name)) || qualities.find(q => q !== featured);
-const slides = [
-  // slide 1 follows admin > Homepage banner (button, link, alt and an uploaded photo); the rest is fixed copy
-  { tone: 'navy', k: 'Restocked &amp; ready to ship', h: `${esc(S.hero.headline || 'Ayrish')} Collection`, p: 'Matte 90:10 PV fabric for shalwar kameez, in black and navy. Unstitched, 4 m a piece.',
-    cta: esc(S.hero.button || 'Shop Ayrish'), href: esc(S.hero.link || ayrishLink), img: safeImg(S.hero.image), src: '/img/carousel/ayrish', alt: safeImg(S.hero.image) ? (S.hero.image_alt || 'Ayrish fabric in black and navy') : 'Black and navy matte fabric draped over a wooden shop counter' },
-  { tone: 'ivory', k: 'Wash &amp; Wear', h: '196-Thread Premium Wash &amp; Wear', p: 'Everyday luxury drape that resists wrinkles. Ask us on WhatsApp for the shades in stock.',
-    cta: 'Ask on WhatsApp', href: esc(wa('Hi ENZO, I would like to see your 196-thread wash & wear shades.')), ext: true, src: '/img/carousel/wash-wear', alt: 'Folded wash and wear fabric in ivory, sand, olive and blue on a shop table' },
-  { tone: 'charcoal', k: 'Men&rsquo;s suiting', h: '90:10 PV &amp; Textured Men&rsquo;s Suiting', p: 'Direct mill pricing on suiting made by ENZO, with delivery across Pakistan.',
-    cta: pvQ ? `Shop ${esc(pvQ.name)}` : 'Shop all fabric', href: pvQ ? pvQ.url : '/collections/all/', src: '/img/carousel/pv-suiting', alt: 'Rolls of charcoal and dark olive suiting fabric on a cutting table' }
-];
-const slidePic = (s, i) => s.img
-  ? `<img src="${s.img}" alt="${esc(s.alt)}" width="1400" height="1000"${i ? ' fetchpriority="low"' : ' fetchpriority="high"'} decoding="async">`
-  : `<img src="${s.src}-840.webp" srcset="${s.src}-840.webp 840w, ${s.src}.webp 1400w" sizes="(min-width:900px) 58vw, 100vw" alt="${esc(s.alt)}" width="1400" height="1000"${i ? ' fetchpriority="low"' : ' fetchpriority="high"'} decoding="async">`;
-const carousel = `<!-- SECTION: hero carousel (swipe, arrows, dots, autoplay; shop.js [data-carousel]) -->
-<section class="hc" data-carousel aria-roledescription="carousel" aria-label="Featured fabric"><div class="hc-track" tabindex="-1">${slides.map((s, i) => `<div class="hc-s hc-${s.tone}" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}"${i ? ' inert' : ''}>
-<div class="hc-t"><p class="hc-k">${s.k}</p><h2 class="hc-h">${s.h}</h2><p class="hc-p">${s.p}</p><a class="btn hc-b" href="${s.href}"${s.ext ? ' target="_blank" rel="noopener"' : ''}>${s.cta}</a></div>
+// Slides come from admin > Homepage & content > Home page slides (exported as S.slides). Before they are first saved the
+// export sends the defaults in data/slides.json, which this build also falls back to when it runs offline.
+const SLIDE_DEFAULTS = readJson('slides.json').slides;
+const slides = (Array.isArray(S.slides) && S.slides.length ? S.slides : SLIDE_DEFAULTS)
+  .filter(s => s && s.on !== false && s.headline && (safeImg(s.image) || /^[a-z-]+$/.test(s.builtin || '')))
+  .map(s => ({
+    tone: ['navy', 'ivory', 'charcoal'].includes(s.tone) ? s.tone : 'navy', k: esc(s.kicker || ''), h: esc(s.headline), p: esc(s.text || ''),
+    cta: esc(s.button || ''), href: s.link === 'whatsapp' ? esc(wa(s.wa_text || 'Hi ENZO')) : esc(/^\/[a-z0-9\/._-]*$/i.test(s.link || '') ? s.link : '/collections/all/'),
+    ext: s.link === 'whatsapp', img: safeImg(s.image), img_m: safeImg(s.image_m), src: s.builtin ? '/img/carousel/' + s.builtin : '', alt: s.alt || ''
+  }));
+// Photo boxes: 7:5 beside the words on a computer, 4:3 above them on a phone. A phone photo, when uploaded, is used below 900 px.
+const slidePic = (s, i) => {
+  const pri = i ? ' fetchpriority="low"' : ' fetchpriority="high"';
+  if (!s.img) return `<img src="${s.src}-840.webp" srcset="${s.src}-840.webp 840w, ${s.src}.webp 1400w" sizes="(min-width:900px) 58vw, 100vw" alt="${esc(s.alt)}" width="1400" height="1000"${pri} decoding="async">`;
+  const img = `<img src="${s.img}" alt="${esc(s.alt)}" width="1400" height="1000"${pri} decoding="async">`;
+  return s.img_m ? `<picture><source media="(max-width: 899px)" srcset="${s.img_m}">${img}</picture>` : img;
+};
+const many = slides.length > 1;
+const carousel = !slides.length ? '' : `<!-- SECTION: hero carousel (swipe, arrows, dots, autoplay; shop.js [data-carousel]) -->
+<section class="hc"${many ? ' data-carousel aria-roledescription="carousel"' : ''} aria-label="Featured fabric"><div class="hc-track" tabindex="-1">${slides.map((s, i) => `<div class="hc-s hc-${s.tone}"${many ? ` role="group" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}"` : ''}${i ? ' inert' : ''}>
+<div class="hc-t">${s.k ? `<p class="hc-k">${s.k}</p>` : ''}<h2 class="hc-h">${s.h}</h2>${s.p ? `<p class="hc-p">${s.p}</p>` : ''}${s.cta ? `<a class="btn hc-b" href="${s.href}"${s.ext ? ' target="_blank" rel="noopener"' : ''}>${s.cta}</a>` : ''}</div>
 <div class="hc-m">${slidePic(s, i)}</div></div>`).join('')}</div>
-<div class="hc-c"><button type="button" class="hc-a" data-prev aria-label="Previous slide">&#8249;</button><div class="hc-d">${slides.map((s, i) => `<button type="button" data-go-slide="${i}" aria-label="Show slide ${i + 1}"${i ? '' : ' aria-current="true"'}></button>`).join('')}</div><button type="button" class="hc-a" data-next aria-label="Next slide">&#8250;</button><button type="button" class="hc-a hc-pp" data-pause aria-label="Pause slides">&#10074;&#10074;</button></div></section>`;
+${many ? `<div class="hc-c"><button type="button" class="hc-a" data-prev aria-label="Previous slide">&#8249;</button><div class="hc-d">${slides.map((s, i) => `<button type="button" data-go-slide="${i}" aria-label="Show slide ${i + 1}"${i ? '' : ' aria-current="true"'}></button>`).join('')}</div><button type="button" class="hc-a" data-next aria-label="Next slide">&#8250;</button><button type="button" class="hc-a hc-pp" data-pause aria-label="Pause slides">&#10074;&#10074;</button></div>` : ''}</section>`;
 const tiles = [
   featured && { t: featured.name, s: 'Matte 90:10 PV · Restocked', href: featured.url, img: '/img/tiles/ayrish.webp', alt: 'A fold of matte navy fabric' },
   pvQ && { t: `${pvQ.name} suiting`, s: 'Textured weaves · Made by ENZO', href: pvQ.url, img: '/img/tiles/pv-blend.webp', alt: 'Close-up of textured charcoal suiting fabric' },
@@ -287,7 +293,7 @@ const lowest = money(Math.min(...products.map(p => p.price_pkr)));
 page({
   url: '/', title: "Men's Unstitched Fabric Online, Lahore | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${lowest} a piece. Reserve on WhatsApp, pay by ${payBy}.`,
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
-  preload: safeImg(S.hero.image) ? `<link rel="preload" as="image" href="${safeImg(S.hero.image)}">` : `<link rel="preload" as="image" href="/img/carousel/ayrish-840.webp" imagesrcset="/img/carousel/ayrish-840.webp 840w, /img/carousel/ayrish.webp 1400w" imagesizes="(min-width:900px) 58vw, 100vw">`,
+  preload: !slides.length ? '' : slides[0].img ? (slides[0].img_m ? `<link rel="preload" as="image" href="${slides[0].img_m}" media="(max-width: 899px)"><link rel="preload" as="image" href="${slides[0].img}" media="(min-width: 900px)">` : `<link rel="preload" as="image" href="${slides[0].img}">`) : `<link rel="preload" as="image" href="${slides[0].src}-840.webp" imagesrcset="${slides[0].src}-840.webp 840w, ${slides[0].src}.webp 1400w" imagesizes="(min-width:900px) 58vw, 100vw">`,
   body: `${carousel}
 <!-- SECTION: intro (the page's one h1) -->
 <section class="hi"><div class="wrap hi-g"><div><h1 class="hi-h">Men&rsquo;s unstitched fabric, sold by the whole piece.</h1>

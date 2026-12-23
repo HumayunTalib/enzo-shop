@@ -1,0 +1,8 @@
+{
+  "_about": "Default home page slides: what the shop shows until slides are saved in the admin (Homepage & content > Home page slides). The first slide also takes the old Homepage banner photo and words. builtin names a photo kept in static/img/carousel/.",
+  "slides": [
+    { "id": "hero", "on": true, "tone": "navy", "kicker": "Restocked & ready to ship", "headline": "Ayrish Collection", "text": "Matte 90:10 PV fabric for shalwar kameez, in black and navy. Unstitched, 4 m a piece.", "button": "Shop Ayrish", "link": "/collections/ayrish/", "builtin": "ayrish", "alt": "Black and navy matte fabric draped over a wooden shop counter" },
+    { "id": "washwear", "on": true, "tone": "ivory", "kicker": "Wash & Wear", "headline": "196-Thread Premium Wash & Wear", "text": "Everyday luxury drape that resists wrinkles. Ask us on WhatsApp for the shades in stock.", "button": "Ask on WhatsApp", "link": "whatsapp", "wa_text": "Hi ENZO, I would like to see your 196-thread wash & wear shades.", "builtin": "wash-wear", "alt": "Folded wash and wear fabric in ivory, sand, olive and blue on a shop table" },
+    { "id": "suiting", "on": true, "tone": "charcoal", "kicker": "Men’s suiting", "headline": "90:10 PV & Textured Men’s Suiting", "text": "Direct mill pricing on suiting made by ENZO, with delivery across Pakistan.", "button": "Shop PV Blend", "link": "/collections/pv-blend/", "builtin": "pv-suiting", "alt": "Rolls of charcoal and dark olive suiting fabric on a cutting table" }
+  ]
+}

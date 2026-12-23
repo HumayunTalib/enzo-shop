@@ -3,7 +3,8 @@
 import adminHtml from './admin/index.html';
 import adminJs from './admin/app.ui.js';
 import adminCss from './admin/app.ui.css';
-import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES } from './lib.js';
+import { resolveSlides } from './slides.js';
+import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES, metreRule } from './lib.js';
 import { adminApi, PRINT_JS } from './admin.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
@@ -19,9 +20,10 @@ const SESSION_HOURS = 12;
 
 /* ---------- storefront export, read by the hourly build ---------- */
 async function exportData(env) {
-  const [S, list, banner] = await Promise.all([getSettings(env), catalogue(env), env.DB.prepare("SELECT id, tag, url, small_url FROM images WHERE tag IN ('hero', 'hero-m') ORDER BY id DESC").all()]);
-  const hero = banner.results.find(i => i.tag === 'hero'), heroM = banner.results.find(i => i.tag === 'hero-m');
-  if (S.hero) { if (hero) S.hero.image = imgUrls(hero).src; if (heroM) S.hero.image_m = imgUrls(heroM).src; }
+  const [S, list] = await Promise.all([getSettings(env), catalogue(env)]);
+  S.slides = await resolveSlides(env, S);
+  const first = S.slides.find(s => s.id === 'hero');
+  if (S.hero && first) { if (first.image) S.hero.image = first.image; if (first.image_m) S.hero.image_m = first.image_m; }
   delete S.low_stock; delete S.low_stock_m;
   // bespoke prices for the public /bespoke/ page (customer-facing values only); skipped before the v4 database change
   try { const B = await bespokeSettings(env); S.bespoke = { enabled: B.enabled, standard_price: B.standard_price, designer_price: B.designer_price, standard_includes: B.standard_includes, designer_includes: B.designer_includes }; } catch {}
@@ -42,8 +44,8 @@ async function publicApi(req, env, path) {
   // published enzolhr.com content, read by that site's "Website content" workflow (see site.js)
   if (path === '/api/site-content' && m === 'GET') return siteContent(env);
   if (path === '/api/stock' && m === 'GET') {
-    const list = await catalogue(env);
-    return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: p.status_sale === 'available' ? Math.min(p.stock, MAX_PIECES) : 0, max_m: p.price_per_m ? p.stock_m : 0, pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
+    const [list, R] = await Promise.all([catalogue(env), getSettings(env).then(metreRule)]);
+    return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: p.status_sale === 'available' ? Math.min(p.stock, MAX_PIECES) : 0, max_m: p.price_per_m ? Math.round(p.stock_m * 100) / 100 : 0, m_step: R.step, m_min: R.min, pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
   }
   if (path === '/api/export' && m === 'GET') return json(await exportData(env));
   if (path === '/api/quote' && m === 'POST') {
@@ -109,7 +111,7 @@ async function placeOrder(req, env) {
     stmts.push(DB.prepare(`INSERT INTO order_items (order_id, product_id, code, title, article, category, colour, grade, unit, qty, price, unit_cost, line_total) VALUES (${OID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(ref, l.product_id, l.code, l.title, l.article, l.category, l.colour, l.grade, l.unit, l.qty, l.price, l.unit_cost, l.line_total));
     // stock can never go below zero (CHECK constraints), so two buyers can never get the same last piece or metre
-    stmts.push(DB.prepare(`UPDATE products SET ${l.unit === 'metre' ? 'stock_m = stock_m' : 'stock = stock'} - ?, updated_at = datetime('now') WHERE id = ?`).bind(l.qty, l.product_id));
+    stmts.push(DB.prepare(`UPDATE products SET ${l.unit === 'metre' ? 'stock_m = ROUND(stock_m - ?, 2)' : 'stock = stock - ?'}, updated_at = datetime('now') WHERE id = ?`).bind(l.qty, l.product_id));
     if (l.unit === 'metre') stmts.push(...metreSaleStmts(env, l.product_id, l.qty, OID, ref, 'Order ' + ref));
     else stmts.push(DB.prepare(`INSERT INTO stock_moves (product_id, kind, unit, qty, order_id, note, user) VALUES (?, 'sale', 'piece', ?, ${OID}, ?, 'website')`).bind(l.product_id, -l.qty, ref, 'Order ' + ref));
   }
