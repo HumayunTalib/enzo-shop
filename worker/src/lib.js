@@ -56,7 +56,18 @@ export const slugify = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').
 export const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 export const sha = async s => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 export const money = n => 'PKR ' + Math.round(Number(n) || 0).toLocaleString('en-US');
-export const phoneKey = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '92' + d.slice(1); return d; };
+/* One key per phone number, so the same customer is one row however the number was typed. Pakistan:
+   0300 1234567, 0300-1234567, +92 300 1234567, 0092 300 1234567, 92 0300 1234567 and 300 1234567 all become 923001234567;
+   a landline 042-35761234 becomes 924235761234. 00 before another country code is dropped (00971… → 971…).
+   Nothing is padded or guessed beyond that, so two different short or foreign numbers never become one key. */
+export const phoneKey = p => {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = '92' + d.slice(1);
+  else if (/^3\d{9}$/.test(d)) d = '92' + d;
+  if (/^920\d{9,10}$/.test(d)) d = '92' + d.slice(3);
+  return d;
+};
 export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export async function body(req, max = 20000) {
@@ -176,8 +187,9 @@ export const ROLES = {
   finance: { label: 'Finance Manager', perms: ['dashboard', 'pos.report', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost', 'bespoke', 'bespoke.pay'] },
   content: { label: 'Content Manager', perms: ['dashboard', 'products', 'products.delete', 'content', 'discounts', 'enquiries'] },
   // the shop counter: sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments.
+  // No dashboard, customer list or notifications: those show other sales, payments and customers' details.
   // Voids and refunds need the owner's PIN; deleting fabrics, the till dashboard and staff accounts stay with the owner and managers.
-  cashier: { label: 'Cashier', perms: ['dashboard', 'pos', 'products', 'inventory', 'customers', 'bespoke', 'bespoke.pay'] },
+  cashier: { label: 'Cashier', perms: ['pos', 'products', 'inventory', 'bespoke', 'bespoke.pay'] },
   customer: { label: 'Customer Manager', perms: ['dashboard', 'accounts', 'accounts.manage', 'accounts.export', 'customers', 'enquiries', 'bespoke', 'membership'] },
   sales: { label: 'Sales Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries', 'discounts', 'accounts', 'bespoke', 'bespoke.pay'] },
   tailoring: { label: 'Tailoring Manager', perms: ['dashboard', 'bespoke', 'bespoke.manage', 'bespoke.config', 'measurements'] },

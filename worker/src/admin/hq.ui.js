@@ -16,15 +16,7 @@ window.ENZO_HQ.push(function (H) {
   H.IC.star = 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z';
   H.IC.plug = 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4';
 
-  /* menu: new items sit inside the existing groups */
-  var group = function (name) { for (var i = 0; i < H.NAV.length; i++) if (H.NAV[i][0] === name) return H.NAV[i][1]; var g = [name, []]; H.NAV.push(g); return g[1]; };
-  group('Sales').splice(2, 0, ['accounts', 'Customer accounts', 'id', 'accounts']);
-  var sales = H.NAV.findIndex(function (g) { return g[0] === 'Sales'; });
-  H.NAV.splice(sales + 1, 0, ['Bespoke', [['bespoke', 'Bespoke orders', 'scissors', 'bespoke'], ['tailoring', 'Tailoring settings', 'ruler', 'bespoke']]]);
-  var adm = group('Administration');
-  adm.push(['membership', 'Membership', 'star', 'accounts'], ['security', 'Security', 'shield', 'security'], ['system', 'Firebase & integrations', 'plug', 'system']);
-  H.TITLES.accounts = 'Customer accounts'; H.TITLES.bespoke = 'Bespoke orders'; H.TITLES.tailoring = 'Tailoring settings';
-  H.TITLES.membership = 'Membership'; H.TITLES.security = 'Security'; H.TITLES.system = 'Firebase & integrations';
+  /* menu items and titles for these pages are in app.ui.js (NAV and TITLES), so the menu is one list */
 
   var CAT = { individual: 'Individual', retailer: 'Retailer', wholesaler: 'Wholesaler', manufacturer: 'Garment manufacturer', other: 'Other' };
   var stTag = function (s) { return s === 'suspended' ? '<span class="tag dark">Suspended</span>' : '<span class="tag blue">Active</span>'; };

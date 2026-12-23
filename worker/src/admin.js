@@ -175,11 +175,13 @@ export async function adminApi(req, env, route, m, user) {
   if (route === '/visitors.csv' && m === 'GET') { need(user, 'visitors'); await auditStmt(env, user, 'Downloaded visitor log', 'visitors', '', new URL(req.url).search.slice(0, 120)).run(); return visitorsCsv(env, req); }
   if (route === '/finance' && m === 'GET') { need(user, 'finance'); return json(await finance(env, req)); }
   if (route === '/pulse' && m === 'GET') {
+    if (!can(user, 'dashboard')) return json({ last: 0, unread: 0, new_orders: 0, new_enquiries: 0 });
     r = await DB.prepare("SELECT (SELECT COALESCE(MAX(id), 0) FROM notifications) AS last, (SELECT COUNT(*) FROM notifications WHERE read = 0) AS unread, (SELECT COUNT(*) FROM orders WHERE status = 'pending') AS new_orders, (SELECT COUNT(*) FROM enquiries WHERE status = 'new') AS new_enquiries").first();
     return json(r);
   }
 
   /* notifications */
+  if (route.startsWith('/notifications')) need(user, 'dashboard');
   if (route === '/notifications' && m === 'GET') return json((await DB.prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 60').all()).results);
   if (route === '/notifications/read' && m === 'POST') {
     const b = await body(req);

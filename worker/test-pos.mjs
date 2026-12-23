@@ -176,5 +176,42 @@ const c = await worker.fetch(new Request('https://shop.enzolhr.com/secure-admin-
 const body = await c.text();
 ok(c.status === 200 && /text\/csv/.test(c.headers.get('content-type') || '') && body.split('\n')[0].includes('ref'), 'CSV export', body.slice(0, 200));
 
+
+console.log('\nRoles, page by page (the server refuses what the menu hides)');
+const routes = ['/dashboard', '/hq', '/orders', '/customers', '/finance', '/analytics', '/visitors', '/notifications', '/users', '/audit', '/settings', '/pos/sales', '/pos/stock', '/pos/day', '/pos/shift', '/pos/pin', '/products', '/stock-unit', '/bespoke?status=open'];
+const codes = async ck => { const out = {}; for (const rt of routes) out[rt] = (await call('GET', rt, undefined, ck)).status; return out; };
+const cashOk = ['/pos/stock', '/pos/day', '/pos/shift', '/pos/pin', '/products', '/stock-unit', '/bespoke?status=open'];
+let cc = await codes(cash);
+ok(cashOk.every(rt => cc[rt] === 200), 'Cashier can open: till, today’s sales, shifts, PIN status, fabrics, metre stock, bespoke', cc);
+ok(routes.filter(rt => !cashOk.includes(rt)).every(rt => cc[rt] === 403), 'Cashier is refused: dashboard, orders, customers, finance, analytics, visitors, notifications, staff, audit, settings, till dashboard', cc);
+r = await call('GET', '/pulse', undefined, cash);
+ok(r.status === 200 && r.d.unread === 0 && r.d.new_orders === 0, 'Cashier gets no order or notification counts', r.d);
+r = await call('POST', '/users', { username: 'sana', name: 'Sana', role: 'store', password: 'manager-pass-123' }, owner);
+const mgr = (await call('POST', '/login', { username: 'sana', password: 'manager-pass-123' })).cookie;
+cc = await codes(mgr);
+ok(['/dashboard', '/orders', '/pos/sales', '/pos/day', '/finance'].every(rt => cc[rt] === 200) && cc['/users'] === 403, 'Store Manager: sales, till dashboard, finance, audit log; not staff accounts', cc);
+r = await call('POST', '/pos/shift/open', { opening_cash: 1000 }, mgr);
+db.prepare('UPDATE products SET stock_m = 8 WHERE id = ?').run(id);
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: id, metres: '4' }], payments: [{ method: 'card', amount: 3969 }] }, mgr);
+const ms = r.d;
+r = await call('POST', '/pos/void', { ref: ms.ref, reason: 'customer left' }, mgr);
+ok(r.status === 200 && P('moses-navy').stock_m === 8, 'Store Manager voids without the PIN; the 4 m goes back (live stock 8 m)', r.d);
+r = await call('POST', '/pos/pin', { pin: '1357' }, mgr);
+ok(r.status === 403, 'Store Manager cannot change the PIN', r.d);
+const audit = db.prepare("SELECT action, detail, user FROM audit WHERE action IN ('Voided till sale', 'Refunded till sale', 'Set till PIN') ORDER BY id").all();
+ok(audit.length >= 4 && audit.some(a => /approved by Kashif with the owner’s PIN/.test(a.detail)) && audit.some(a => /Moses Navy 4 m/.test(a.detail)) && !JSON.stringify(audit).includes('2580'), 'audit log: who, which cuts, reason, approver; never the PIN', audit);
+r = await call('GET', '/pos/sales', undefined, owner);
+const byPay = r.d.by_method;
+ok(r.d.net === r.d.taken - r.d.refunds && byPay.Card === db.prepare("SELECT COALESCE(SUM(CASE p.kind WHEN 'payment' THEN p.amount ELSE -p.amount END),0) AS n FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.channel = 'pos' AND p.method = 'Card'").get().n, 'voids and refunds come off net takings and off their payment method', r.d);
+
+console.log('\nPhone numbers: one customer however it was typed');
+const { phoneKey } = await import('./src/lib.js');
+const same = ['0300 1234567', '0300-1234567', '+92 300 1234567', '0092 300 1234567', '92 0300 1234567', '300 1234567', '923001234567'];
+ok(same.every(x => phoneKey(x) === '923001234567'), 'all PK mobile forms → 923001234567', same.map(phoneKey));
+ok(phoneKey('042-35761234') === '924235761234' && phoneKey('+92 42 3576 1234') === '924235761234', 'Lahore landline, local or +92 → 924235761234', [phoneKey('042-35761234'), phoneKey('+92 42 3576 1234')]);
+ok(phoneKey('00971 50 123 4567') === '971501234567' && phoneKey('+971 50 123 4567') === '971501234567', 'UAE number: 00971 and +971 match, and stay UAE', phoneKey('00971 50 123 4567'));
+ok(phoneKey('1234') === '1234' && phoneKey('12345') !== phoneKey('1234') && phoneKey('0300 1234568') !== phoneKey('0300 1234567'), 'short numbers are never padded, and one digit apart stays apart');
+ok(phoneKey('') === '' && phoneKey(null) === '', 'no number gives no key');
+
 console.log(`\n${pass} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

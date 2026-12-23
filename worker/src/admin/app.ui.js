@@ -183,9 +183,9 @@
   }
   function bindRange(page) {
     var f = $('#rangef'); if (!f) return;
-    var go = function () { location.hash = '#/' + page + '?p=custom&from=' + f.from.value + '&to=' + f.to.value; };
+    var go = function () { location.hash = '#/' + page + '?p=custom&from=' + f.elements.from.value + '&to=' + f.elements.to.value; };
     f.onsubmit = function (e) { e.preventDefault(); go(); };
-    f.from.onchange = go; f.to.onchange = go;
+    f.elements.from.onchange = go; f.elements.to.onchange = go;
   }
 
   /* ---------- KPI tiles and charts ---------- */
@@ -272,18 +272,31 @@
     var row = e.target.closest('[data-go]'); if (row && !e.target.closest('a, button, input, select, label')) location.hash = row.getAttribute('data-go');
   });
 
+  /* The admin menu: seven sections. Each item is [address, label, icon, permission, badge id].
+     The permission hides the item from roles that cannot use it; route() checks the same permission before a
+     page opens, and the server checks it again on every request. Addresses (#/pos, #/orders…) never change,
+     so old links, bookmarks and notification links keep working. */
   var NAV = [
-    ['Overview', [['', 'Dashboard', 'home', 'dashboard'], ['analytics', 'Analytics', 'chart', 'reports'], ['visitors', 'Visitors', 'users', 'visitors|site.analytics'], ['notifications', 'Notifications', 'bell', null, 'n-notes']]],
-    ['Sales', [['pos', 'Till', 'wallet', 'pos'], ['pos-day', 'Today’s sales', 'list', 'pos'], ['pos-admin', 'Till dashboard', 'chart', 'pos.report'], ['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
-    ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['cuts', 'Metre stock & cuts', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
-    ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
-    ['Website', [['website', 'enzolhr.com content', 'layout', 'site.content|site.publish']]],
-    ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['signin', 'Sign-in security', 'shield', null], ['audit', 'Audit log', 'list', 'audit']]]
+    ['Overview', [['', 'Today', 'home', 'dashboard'], ['notifications', 'Notifications', 'bell', 'dashboard', 'n-notes']]],
+    ['Sales & Till', [['pos', 'New sale', 'wallet', 'pos'], ['pos-day', 'Today’s sales & refunds', 'list', 'pos'], ['shifts', 'Shifts', 'box', 'pos'], ['pos-admin', 'Till dashboard', 'chart', 'pos.report'],
+      ['bespoke', 'Bespoke orders', 'scissors', 'bespoke'], ['orders', 'Online orders', 'bag', 'orders', 'n-orders'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'card', 'finance']]],
+    ['Inventory', [['cuts', 'Metre stock & cuts', 'layers', 'inventory'], ['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Stock adjustments', 'box', 'inventory']]],
+    ['Customers', [['customers', 'Customers', 'users', 'customers'], ['accounts', 'Customer accounts', 'id', 'accounts'], ['membership', 'Membership', 'star', 'accounts']]],
+    ['Storefront / CMS', [['content', 'Homepage, slides & sections', 'layout', 'content'], ['discounts', 'Discount codes', 'percent', 'discounts'], ['delivery', 'Delivery & payment', 'truck', 'settings'],
+      ['tailoring', 'Tailoring settings', 'ruler', 'bespoke.config'], ['website', 'enzolhr.com content', 'layout', 'site.content|site.publish']]],
+    ['Analytics', [['visitors', 'Visitors', 'users', 'visitors|site.analytics'], ['analytics', 'Sales analytics', 'chart', 'reports']]],
+    ['Settings', [['till-settings', 'Till PIN', 'shield', '*'], ['users', 'Staff & roles', 'users', 'users'], ['signin', 'Sign-in security', 'shield', null], ['security', 'Security', 'shield', 'security'],
+      ['system', 'Firebase & integrations', 'plug', 'system'], ['audit', 'Audit log', 'list', 'audit']]]
   ];
+  // address → its menu item and section, for the guard and the highlighted section
+  var ITEM = {}; NAV.forEach(function (g) { g[1].forEach(function (i) { ITEM[i[0]] = { perm: i[3], group: g[0] }; }); });
+  var allowed = function (name) { var it = ITEM[name]; return !it || !it.perm || (it.perm === '*' ? PERMS.indexOf('*') >= 0 : can(it.perm)); };
+  // where a role lands: the overview when it may see it, else its first page (a Cashier lands on the till)
+  var home = function () { for (var g = 0; g < NAV.length; g++) for (var i = 0; i < NAV[g][1].length; i++) if (allowed(NAV[g][1][i][0])) return NAV[g][1][i][0]; return 'signin'; };
   function buildNav() {
     $('#nav').innerHTML = NAV.map(function (g) {
-      var items = g[1].filter(function (i) { return !i[3] || can(i[3]); });
-      return items.length ? '<p class="nav-h">' + g[0] + '</p>' + items.map(function (i) { return '<a href="#/' + i[0] + '" data-nav="' + i[0] + '">' + icon(i[2]) + '<span>' + esc(i[1]) + '</span>' + (i[4] ? '<span class="pill" id="' + i[4] + '" hidden></span>' : '') + '</a>'; }).join('') : '';
+      var items = g[1].filter(function (i) { return allowed(i[0]); });
+      return items.length ? '<p class="nav-h" data-group="' + esc(g[0]) + '">' + esc(g[0]) + '</p>' + items.map(function (i) { return '<a href="#/' + i[0] + '" data-nav="' + i[0] + '">' + icon(i[2]) + '<span>' + esc(i[1]) + '</span>' + (i[4] ? '<span class="pill" id="' + i[4] + '" hidden></span>' : '') + '</a>'; }).join('') : '';
     }).join('');
     $('#me-n').textContent = ME.user.name; $('#me-r').textContent = ME.role; $('#me-a').textContent = (ME.user.name || '?').charAt(0).toUpperCase();
     $('#publish').hidden = !(can('products') || can('content'));
@@ -876,7 +889,7 @@
       view.innerHTML = head('Staff & roles', 'Give each person their own sign-in, so every change is logged with their name. The role decides what they can open.') +
         '<div class="split"><div class="card flush">' + '<div class="tbl"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody><tr><td><b>Owner</b><span class="sub">Leave username empty to sign in</span></td><td>Super Administrator</td><td><span class="tag blue">Active</span></td><td>—</td><td></td></tr>' + d.users.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.username) + '</span></td><td>' + esc(d.roles[u.role]) + '</td><td>' + (u.active ? '<span class="tag blue">Active</span>' : '<span class="tag plain">Deactivated</span>') + '</td><td class="nowrap">' + when(u.last_login_at) + '</td><td><button type="button" class="ghost small" data-u="' + u.id + '">Edit</button></td></tr>'; }).join('') + '</tbody></table></div></div>' +
         '<form class="card" id="uf" autocomplete="off"><h3>Add a staff member</h3>' + field('Full name', 'name', '', 'required maxlength="80" placeholder="e.g. Ali Raza"') + field('Username', 'username', '', 'required pattern="[a-zA-Z0-9._-]{3,40}" title="3 to 40 letters, numbers, dots or dashes" maxlength="40" autocomplete="off" placeholder="e.g. ali.raza"', 'What they type to sign in. Letters, numbers, dots or dashes.') + select('Role', 'role', roles, 'orders', '', 'See what each role can do below.') + field('Password', 'password', '', 'type="password" required minlength="10" autocomplete="new-password"', 'At least 10 characters. Tell them in person, not in a group chat.') + '<p class="err" role="alert"></p><button>Create account</button></form></div>' +
-        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Cashier</dt><dd>Sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments. Opens and closes the shift. Voids and refunds need the owner’s PIN. Cannot delete fabrics, see the till dashboard or manage staff.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
+        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Cashier</dt><dd>Sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments. Opens and closes the shift. Voids and refunds need the owner’s PIN. Does not see the overview, customer list, online orders, notifications or till dashboard, and cannot delete fabrics or manage staff.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
       bind($('#uf'), function (v) { return api('/users', { method: 'POST', body: v }); }, function () { toast('Account created. They can sign in now.', 'ok'); route(); });
       $$('[data-u]').forEach(function (b) {
         var u = d.users.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0];
@@ -1148,6 +1161,30 @@
     w.document.write('<!doctype html><title>ENZO till report</title><style>body{font:12px/1.4 system-ui,Arial,sans-serif;margin:16mm}h1{font-size:18px}table{width:100%;border-collapse:collapse;margin:8px 0 16px}th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left}td.r,th.r{text-align:right}</style>' + html);
     w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
   }
+  function shiftRows(list) {
+    return list.map(function (s) {
+      return '<tr><td class="nowrap">' + esc(when(s.opened_at)) + '</td><td>' + esc(s.opened_by) + '</td><td class="nowrap">' + (s.closed_at ? esc(when(s.closed_at)) + ' by ' + esc(s.closed_by) : '<span class="tag good">Open</span>') + '</td><td class="num">' + money(s.opening_cash) + '</td><td class="num">' + money(s.cash_in) + '</td><td class="num">' + money(s.cash_out) + '</td><td class="num">' + money(s.expected_now) + '</td><td class="num">' + (s.closed_at ? money(s.counted_cash) : '—') + '</td><td class="num">' +
+        (s.difference == null ? '' : s.difference === 0 ? 'Matches' : '<span class="tag ' + (s.difference < 0 ? 'bad' : 'warn') + '">' + money(Math.abs(s.difference)) + (s.difference < 0 ? ' short' : ' over') + '</span>') + '</td><td>' + esc(s.note || '') + '</td></tr>';
+    }).join('');
+  }
+  pages.shifts = function () {
+    clearInterval(posTimer);
+    return api('/pos/shift').then(function (d) {
+      var list = (d.shift ? [d.shift] : []).concat(d.recent);
+      view.innerHTML = head('Shifts', 'Each shift starts with the cash in the drawer. At closing, the count is checked against cash taken and cash paid back at the till.', '<div class="actions"><a class="btn ghost small" href="#/pos">' + (d.shift ? 'Go to the till' : 'Open a shift at the till') + '</a></div>') +
+        '<div class="kpis">' + (d.shift ? kpi('Open now', money(d.shift.expected_now), { hero: 1, sub: 'should be in the drawer · since ' + esc(when(d.shift.opened_at)) }) : kpi('Shift', 'Closed', { hero: 1, sub: 'no sales until one opens' })) + '</div>' +
+        '<div class="card flush">' + (list.length ? '<div class="tbl"><table><thead><tr><th>Opened</th><th>By</th><th>Closed</th><th class="num">Start</th><th class="num">Cash taken</th><th class="num">Cash paid back</th><th class="num">Should hold</th><th class="num">Counted</th><th class="num">Difference</th><th>Note</th></tr></thead><tbody>' + shiftRows(list) + '</tbody></table></div>' : empty('No shifts yet', 'Open the first one at the till.', 'box')) + '</div>';
+    });
+  };
+  pages['till-settings'] = function () {
+    clearInterval(posTimer);
+    return api('/pos/pin').then(function (pin) {
+      view.innerHTML = head('Till PIN', 'Cashiers need this PIN to void or refund a till sale. You and your managers never need it.') +
+        '<form class="card" id="pinf"><p class="muted">' + (pin.set ? 'A PIN is set. Changing it takes effect at once.' : 'No PIN is set yet, so cashiers cannot void or refund a sale.') + '</p><p class="muted small">Kept only as a one-way hash, never as the PIN itself, and never sent to the till screen. Five wrong tries lock it for 15 minutes.</p><div class="row2">' +
+        field('New PIN, 4 to 8 digits', 'pin', '', 'type="password" inputmode="numeric" autocomplete="new-password" required maxlength="8" pattern="[0-9]{4,8}"') + '</div><p class="err" role="alert"></p><button>' + (pin.set ? 'Change PIN' : 'Set PIN') + '</button></form>';
+      bind($('#pinf'), function (v) { return api('/pos/pin', { method: 'POST', body: v }); }, function () { toast('PIN saved.', 'ok'); route(); });
+    });
+  };
   pages['pos-admin'] = function (arg, qs) {
     clearInterval(posTimer);
     var p = new URLSearchParams(); ['from', 'to', 'cut', 'method'].forEach(function (k) { if (qs.get(k)) p.set(k, qs.get(k)); });
@@ -1159,10 +1196,7 @@
       }).join('');
       var cutHtml = d.by_cut.map(function (c) { return '<tr><td>' + mtr(c.m) + '</td><td class="num">' + n0(c.cuts) + '</td><td class="num">' + mtr(c.metres) + '</td><td class="num">' + money(c.total) + '</td></tr>'; }).join('');
       var bsHtml = BSTAGE.map(function (st) { var list = bs.filter(function (o) { return st[1].indexOf(o.status) > -1; }); return '<div class="card"><div class="card-h"><b>' + st[0] + '</b><span class="tag plain">' + list.length + '</span></div>' + (list.length ? '<ul class="list">' + list.slice(0, 8).map(function (o) { var due = (o.total || 0) - (o.paid_amount || 0); return '<li><a href="#/bespoke/' + esc(o.ref) + '">' + esc(o.ref) + '</a><span>' + esc((o.customer && o.customer.name) || '') + '</span><b>' + (due > 0 ? money(due) + ' due' : 'Paid') + '</b></li>'; }).join('') + '</ul>' : '<p class="muted small">None</p>') + '</div>'; }).join('');
-      var shHtml = (sh.shift ? [sh.shift] : []).concat(sh.recent).slice(0, 10).map(function (s) {
-        return '<tr><td class="nowrap">' + esc(when(s.opened_at)) + '</td><td>' + esc(s.opened_by) + '</td><td class="nowrap">' + (s.closed_at ? esc(when(s.closed_at)) + ' by ' + esc(s.closed_by) : '<span class="tag good">Open</span>') + '</td><td class="num">' + money(s.expected_now) + '</td><td class="num">' + (s.closed_at ? money(s.counted_cash) : '—') + '</td><td class="num">' +
-          (s.difference == null ? '' : s.difference === 0 ? 'Matches' : '<span class="tag ' + (s.difference < 0 ? 'bad' : 'warn') + '">' + money(Math.abs(s.difference)) + (s.difference < 0 ? ' short' : ' over') + '</span>') + '</td><td>' + esc(s.note || '') + '</td></tr>';
-      }).join('');
+      var shHtml = shiftRows((sh.shift ? [sh.shift] : []).concat(sh.recent).slice(0, 10));
       var range = d.from === d.to ? date(d.from) : date(d.from) + ' to ' + date(d.to);
       view.innerHTML = head('Till dashboard', 'Till sales for ' + range + ', Pakistan time.', '<div class="actions">' + dl(BASE + '/pos/sales?' + p + (p.toString() ? '&' : '') + 'format=csv', 'Export CSV') + '<button type="button" class="ghost small" id="pdf">Print or save as PDF</button></div>') +
         '<form class="tools" id="tdf"><label>From <input type="date" name="from" value="' + esc(d.from) + '"></label><label>To <input type="date" name="to" value="' + esc(d.to) + '"></label>' +
@@ -1171,13 +1205,12 @@
         '<div class="kpis">' + kpi('Net takings', money(d.net), { hero: 1, sub: n0(d.count) + (d.count === 1 ? ' sale' : ' sales') + (d.voided ? ', ' + n0(d.voided) + ' voided' : '') }) + kpi('Taken', money(d.taken)) + kpi('Paid back', money(d.refunds)) +
           Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
         '<div class="grid2"><div class="card flush"><h3>By cut length</h3>' + (cutHtml ? '<div class="tbl"><table><thead><tr><th>Cut</th><th class="num">Cuts sold</th><th class="num">Metres</th><th class="num">Sales</th></tr></thead><tbody>' + cutHtml + '</tbody></table></div>' : empty('No cuts sold', '', 'layers')) + '</div>' +
-        '<div class="card flush"><h3>Shifts and drawer counts</h3>' + (shHtml ? '<div class="tbl"><table><thead><tr><th>Opened</th><th>By</th><th>Closed</th><th class="num">Expected</th><th class="num">Counted</th><th class="num">Difference</th><th>Note</th></tr></thead><tbody>' + shHtml + '</tbody></table></div>' : empty('No shifts yet', 'Shifts open and close on the Till page.', 'wallet')) + '</div></div>' +
+        '<div class="card flush"><div class="card-h"><h3>Shifts and drawer counts</h3><a class="btn ghost small" href="#/shifts">All shifts</a></div>' + (shHtml ? '<div class="tbl"><table><thead><tr><th>Opened</th><th>By</th><th>Closed</th><th class="num">Start</th><th class="num">Cash taken</th><th class="num">Cash paid back</th><th class="num">Should hold</th><th class="num">Counted</th><th class="num">Difference</th><th>Note</th></tr></thead><tbody>' + shHtml + '</tbody></table></div>' : empty('No shifts yet', 'Shifts open and close on the Till page.', 'wallet')) + '</div></div>' +
         '<div class="card flush"><h3>Sales</h3>' + (rowsHtml ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Customer</th><th>Cuts</th><th>Paid by</th><th>Cashier</th><th></th>' + sth('Total', 'n', 'num') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' : empty('No till sales', 'Change the days or filters above.', 'bag')) + '</div>' +
-        (can('bespoke') ? section('Bespoke orders waiting') + '<div class="bsq">' + bsHtml + '</div>' : '') +
-        (pin.can_set ? '<form class="card" id="pinf"><h3>Owner’s PIN for voids and refunds</h3><p class="muted small">' + (pin.set ? 'A PIN is set. Cashiers need it to void or refund a sale. You can change it here.' : 'No PIN is set yet, so cashiers cannot void or refund a sale. Managers and you never need it.') + '</p><div class="row2">' + field('New PIN, 4 to 8 digits', 'pin', '', 'type="password" inputmode="numeric" autocomplete="new-password" required maxlength="8" pattern="[0-9]{4,8}"') + '</div><p class="err" role="alert"></p><button>' + (pin.set ? 'Change PIN' : 'Set PIN') + '</button></form>' : '');
+        (can('bespoke') ? section('Bespoke orders waiting', '<a class="btn ghost small" href="#/bespoke?status=open">All bespoke orders</a>') + '<div class="bsq">' + bsHtml + '</div>' : '') +
+        (pin.can_set && !pin.set ? '<p class="note">No till PIN is set yet, so cashiers cannot void or refund. <a href="#/till-settings">Set the PIN</a></p>' : '');
       $('#tdf').onsubmit = function (e) { e.preventDefault(); var v = formData(this), q = new URLSearchParams(); Object.keys(v).forEach(function (k) { if (v[k]) q.set(k, v[k]); }); location.hash = '#/pos-admin' + (q.toString() ? '?' + q : ''); };
       $$('[data-rc]').forEach(function (b) { b.onclick = function () { api('/pos/receipt/' + b.getAttribute('data-rc')).then(showReceipt).catch(fail); }; });
-      bind($('#pinf'), function (v) { return api('/pos/pin', { method: 'POST', body: v }); }, function () { toast('PIN saved.', 'ok'); route(); });
       $('#pdf').onclick = function () {
         printReport('<h1>ENZO till report: ' + esc(range) + '</h1><p>Net ' + money(d.net) + ' · taken ' + money(d.taken) + ' · paid back ' + money(d.refunds) + ' · ' + n0(d.count) + ' sales' + (d.voided ? ', ' + n0(d.voided) + ' voided' : '') + '</p>' +
           '<table><tr><th>Payment</th><th class="r">Net</th></tr>' + Object.keys(d.by_method).map(function (k) { return '<tr><td>' + esc(k) + '</td><td class="r">' + money(d.by_method[k]) + '</td></tr>'; }).join('') + '</table>' +
@@ -1225,14 +1258,35 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { pos: 'Till', 'pos-day': 'Today’s sales', 'pos-admin': 'Till dashboard', cuts: 'Metre stock & cuts', '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', website: 'Website content', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { pos: 'New sale', 'pos-day': 'Today’s sales & refunds', 'pos-admin': 'Till dashboard', shifts: 'Shifts', 'till-settings': 'Till PIN', cuts: 'Metre stock & cuts', '': 'Today', analytics: 'Sales analytics', visitors: 'Visitors', website: 'enzolhr.com content', accounts: 'Customer accounts', membership: 'Membership', bespoke: 'Bespoke orders', tailoring: 'Tailoring settings', security: 'Security', system: 'Firebase & integrations', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Online orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Stock adjustments', discounts: 'Discount codes', content: 'Homepage, slides & sections', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  /* Today: the counter (shift and drawer) and today's visitors, above the sales figures */
+  var overview = pages[''];
+  pages[''] = function (arg, qs) {
+    return overview(arg, qs).then(function () {
+      return Promise.all([can('pos') ? api('/pos/shift').catch(function () { return null; }) : null, can('visitors|site.analytics') ? api('/visitors?site=shop&from=' + pkToday() + '&to=' + pkToday()).catch(function () { return null; }) : null]).then(function (x) {
+        var sh = x[0], vi = x[1], cards = '';
+        if (sh) cards += kpi('Till shift', sh.shift ? 'Open' : 'Closed', { hero: !!sh.shift, sub: sh.shift ? money(sh.shift.expected_now) + ' should be in the drawer' : 'no till sales until one opens', href: '#/shifts' });
+        if (vi && vi.totals) cards += kpi('Page views today', n0(vi.totals.visits), { sub: 'shop.enzolhr.com, robots left out', href: '#/visitors' }) + kpi('People today (est.)', n0(vi.totals.people), { tip: 'Each internet address counted once a day. Shared mobile addresses make it low; changing addresses make it high.', href: '#/visitors' });
+        if (!cards) return;
+        var h = $('.head', view), box = '<div class="kpis today">' + cards + '</div>';
+        if (h) h.insertAdjacentHTML('afterend', box); else view.insertAdjacentHTML('afterbegin', box);
+      });
+    });
+  };
   function route() {
     if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');
-    var name = pages[seg[0]] ? seg[0] : '', arg = seg[1] ? decodeURIComponent(seg[1]) : '';
-    $$('#nav a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-nav') === name); });
-    $('#bar-t').textContent = TITLES[name] || 'ENZO';
+    var name = seg[0], arg = seg[1] ? decodeURIComponent(seg[1]) : '';
+    if (name === '' && !allowed('')) return location.replace('#/' + home());
+    var known = !!pages[name], ok = known && allowed(name);
+    $$('#nav a').forEach(function (a) { var on = ok && a.getAttribute('data-nav') === name; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    $$('#nav .nav-h').forEach(function (h) { h.classList.toggle('on', ok && !!ITEM[name] && h.getAttribute('data-group') === ITEM[name].group); });
+    $('#bar-t').textContent = ok ? TITLES[name] || 'ENZO' : 'ENZO';
     $('#side').classList.remove('open'); $('#modal').hidden = true;
+    if (!known || !ok) {
+      view.innerHTML = '<div class="card">' + empty(known ? 'Your role cannot open this page' : 'This page does not exist', known ? 'Ask the owner if you need it.' : 'The link may be old or mistyped.', 'alert', '<a class="btn blue small" href="#/' + home() + '">Go to ' + esc(TITLES[home()] || 'the start') + '</a>') + '</div>';
+      return;
+    }
     view.innerHTML = '<p class="loading">Loading…</p>';
     pages[name](arg, qs).then(function () { view.focus({ preventScroll: true }); window.scrollTo(0, 0); })
       .catch(function (e) { if (e.message !== 'Sign in again.') view.innerHTML = '<div class="card">' + empty(e.message, 'Go back to the dashboard or choose another page.', 'alert') + '</div>'; });
