@@ -249,7 +249,7 @@ const makeOptions = p => {
   const pk = k => opt(k, PKG[k].name, PKG[k].line,
     tail(k) ? `<span data-bsp-total="${p.slug}" data-tail="${tail(k)}">${money(p.price_pkr + tail(k))}</span>` : 'Priced at checkout',
     tail(k) ? `<small>fabric + ${money(tail(k))} tailoring</small>` : '', BSP ? (BSP[k + '_includes'] || []) : []);
-  return `<fieldset class="make"><legend>How would you like it?</legend>${opt('piece', 'Unstitched piece', `${p.length_m || 4} m, ready for your own tailor.`, `<span data-price="${p.slug}">${money(p.price_pkr)}</span>`)}${pk('standard')}${pk('designer')}</fieldset>`;
+  return `<fieldset class="make"><legend>How would you like it?</legend>${p.cuts ? opt('piece', 'Unstitched, cut to length', `Choose ${Object.keys(p.cuts).map(Number).sort((a, c) => a - c).map(c => c + ' m').join(', ')} below, ready for your own tailor.`, `from <span data-price="${p.slug}">${money(Math.min(...Object.values(p.cuts)))}</span>`) : opt('piece', 'Unstitched piece', `${p.length_m || 4} m, ready for your own tailor.`, `<span data-price="${p.slug}">${money(p.price_pkr)}</span>`)}${pk('standard')}${pk('designer')}</fieldset>`;
 };
 
 /* ---------- home ---------- */
