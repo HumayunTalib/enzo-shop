@@ -375,3 +375,16 @@ th.num .sort { flex-direction: row-reverse; }
 .hrow:last-child { border-bottom: 0; }
 a.hrow:hover span:first-child { text-decoration: underline; }
 .hrow .num .sub { display: inline; margin-left: 6px; color: var(--mute); font-size: 12px; }
+
+/* Till: shades on the left, the sale on the right; big touch targets for the counter */
+.till { align-items: start; }
+.till-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+.till-s .card-h { gap: 8px; flex-wrap: wrap; }
+.till-s .actions button { min-height: 48px; min-width: 64px; flex-direction: column; line-height: 1.15; }
+.till-s .actions button .sub { display: block; font-size: 11px; font-weight: 400; opacity: .8; }
+.till-other { display: flex; gap: 6px; width: 100%; margin-top: 6px; }
+.till-other input { flex: 1; min-width: 0; }
+.till-cart { position: sticky; top: 12px; }
+.till-cart .list li { display: flex; gap: 8px; align-items: center; }
+.till-cart .list li span { flex: 1; }
+.big-n { font-size: 32px; font-weight: 700; margin: 12px 0; }

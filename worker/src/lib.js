@@ -39,6 +39,19 @@ export const piecesIn = (v, min, max) => {
 export const METRE_STEPS = [0.01, 0.05, 0.1, 0.25, 0.5, 1];
 export const metreRule = S => ({ step: METRE_STEPS.includes(S && S.metre_step) ? S.metre_step : 0.5, min: S && S.metre_min > 0 && S.metre_min <= 10 ? S.metre_min : 1 });
 export const onStep = (q, step) => Math.round(q * 100) % Math.round(step * 100) === 0;
+/* Metre stock (admin > Inventory > Count stock in metres). With S.stock_unit === 'metre' every shade is one pool of
+   metres (stock_m), sold online in set cuts (S.cuts, default 4, 4.5, 5 and 6 m) and at the till in any amount.
+   A cut's price follows the piece price: piece price / piece length x cut, unless a metre price is set. A shade with
+   metres left but less than the smallest cut is a remnant: no cuts online, sold at the till. */
+export const DEFAULT_CUTS = [4, 4.5, 5, 6];
+export const metreMode = S => !!S && S.stock_unit === 'metre';
+export const cutsOf = S => (Array.isArray(S && S.cuts) && S.cuts.length ? S.cuts : DEFAULT_CUTS).map(Number).filter(n => n > 0 && n <= 20).sort((a, b) => a - b);
+export const pieceLen = p => Number(p.length_m) > 0 ? Number(p.length_m) : 4;
+// rupees for this many metres of this shade, worked in whole centimetres
+export const metrePrice = (p, metres) => p.price_per_m ? Math.round(p.price_per_m * Math.round(metres * 100) / 100) : Math.round(p.price_pkr * Math.round(metres * 100) / Math.round(pieceLen(p) * 100));
+// how many suits of this shade are left: whole pieces, or with metre stock, the piece length from the metres left
+export const suitsLeft = (p, S) => metreMode(S) ? Math.floor(Math.round(p.stock_m * 100) / Math.round(pieceLen(p) * 100)) : p.stock;
+export const cutPrices = (p, S) => Object.fromEntries(cutsOf(S).map(c => [c, metrePrice(p, c)]));
 export const slugify = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 export const sha = async s => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
@@ -157,11 +170,14 @@ export function sameBytes(a, b) {
 export const ROLES = {
   super: { label: 'Super Administrator', perms: ['*'] },
   system: { label: 'System Administrator', perms: ['dashboard', 'system', 'security', 'audit'] },
-  store: { label: 'Store Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit', 'accounts', 'accounts.export', 'bespoke', 'measurements'] },
-  inventory: { label: 'Inventory Manager', perms: ['dashboard', 'products', 'products.cost', 'inventory', 'reports'] },
+  store: { label: 'Store Manager', perms: ['dashboard', 'pos', 'pos.void', 'products.delete', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit', 'accounts', 'accounts.export', 'bespoke', 'measurements'] },
+  inventory: { label: 'Inventory Manager', perms: ['dashboard', 'products', 'products.delete', 'products.cost', 'inventory', 'reports'] },
   orders: { label: 'Order Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries'] },
   finance: { label: 'Finance Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost', 'bespoke', 'bespoke.pay'] },
-  content: { label: 'Content Manager', perms: ['dashboard', 'products', 'content', 'discounts', 'enquiries'] },
+  content: { label: 'Content Manager', perms: ['dashboard', 'products', 'products.delete', 'content', 'discounts', 'enquiries'] },
+  // the shop counter: sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments.
+  // Voids, refunds, deleting fabrics and staff accounts stay with the owner and managers.
+  cashier: { label: 'Cashier', perms: ['dashboard', 'pos', 'products', 'inventory', 'customers', 'bespoke', 'bespoke.pay'] },
   customer: { label: 'Customer Manager', perms: ['dashboard', 'accounts', 'accounts.manage', 'accounts.export', 'customers', 'enquiries', 'bespoke', 'membership'] },
   sales: { label: 'Sales Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries', 'discounts', 'accounts', 'bespoke', 'bespoke.pay'] },
   tailoring: { label: 'Tailoring Manager', perms: ['dashboard', 'bespoke', 'bespoke.manage', 'bespoke.config', 'measurements'] },
@@ -185,15 +201,18 @@ export const notifyStmt = (env, kind, title, bodyText = '', link = '') =>
 /* ---------- catalogue ---------- */
 export const imgUrls = im => im.url ? { src: im.url, small: im.small_url || '' } : { src: `/api/img/${im.id}.webp`, small: `/api/img/${im.id}-800.webp` };
 export const HELD = `(SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = p.id AND o.status NOT IN ('cancelled', 'refunded') AND o.paid_amount = 0)`;
-export const statusOf = p => p.stock > 0 || (p.price_per_m && p.stock_m >= 1) ? 'available' : p.held ? 'reserved' : 'sold';
+export const statusOf = (p, S) => metreMode(S)
+  ? (p.stock_m >= cutsOf(S)[0] ? 'available' : p.stock_m > 0 ? 'remnant' : p.held ? 'reserved' : 'sold')
+  : (p.stock > 0 || (p.price_per_m && p.stock_m >= 1) ? 'available' : p.held ? 'reserved' : 'sold');
 export const ON_SALE = "status = 'active' AND visible = 1";
 
 export async function catalogue(env, all = false) {
+  const S = await getSettings(env);
   const [prods, imgs] = await env.DB.batch([
     env.DB.prepare(`SELECT p.*, ${HELD} AS held FROM products p ${all ? '' : 'WHERE ' + ON_SALE} ORDER BY sort, id`),
     env.DB.prepare('SELECT id, product_id, tag, pos, url, small_url FROM images ORDER BY pos, id')
   ]);
-  return prods.results.map(p => ({ ...p, status_sale: statusOf(p), images: imgs.results.filter(i => i.product_id === p.id).map(i => ({ id: i.id, ...imgUrls(i) })) }));
+  return prods.results.map(p => ({ ...p, status_sale: statusOf(p, S), images: imgs.results.filter(i => i.product_id === p.id).map(i => ({ id: i.id, ...imgUrls(i) })) }));
 }
 
 /* Low or empty stock after a change: one notice per product per day. */
@@ -218,7 +237,7 @@ export async function stockAlerts(env, ids) {
 export const MAX_PIECES = 10;
 
 /* ---------- price a bag: used for the live total and again when the order is placed ---------- */
-export async function quote(env, b, accountId = null) {
+export async function quote(env, b, accountId = null, opts = {}) {
   const S = await getSettings(env);
   const want = new Map();
   for (const i of (Array.isArray(b.items) ? b.items : []).slice(0, 30)) {
@@ -237,12 +256,13 @@ export async function quote(env, b, accountId = null) {
     if (!p) { unavailable.push({ slug, unit, title: slug }); continue; }
     const cm = unit === 'metre' ? qty : 0, base = { product_id: p.id, slug, code: p.code, title: p.title, article: p.article, category: p.quality, colour: p.colour, grade: p.grade, unit, qty: unit === 'metre' ? cm / 100 : qty };
     if (unit === 'metre') {
-      const R = metreRule(S), left = Math.round(p.stock_m * 100);
-      if (!p.price_per_m || cm < Math.round(R.min * 100) || cm > 10000 || !onStep(cm / 100, R.step)) { unavailable.push({ slug, unit, title: p.title }); continue; }
+      const R = metreRule(S), left = Math.round(p.stock_m * 100), M = metreMode(S);
+      const fits = M ? (opts.anyMetres ? cm > 0 : cutsOf(S).some(c => Math.round(c * 100) === cm)) : (p.price_per_m && cm >= Math.round(R.min * 100) && onStep(cm / 100, R.step));
+      if (!fits || cm > 10000) { unavailable.push({ slug, unit, title: p.title }); continue; }
       if (cm > left) { unavailable.push({ slug, unit, title: p.title, left: left / 100 }); continue; }
-      lines.push({ ...base, price: p.price_per_m, unit_cost: p.cost_per_m, line_total: Math.round(p.price_per_m * cm / 100) });
+      lines.push({ ...base, price: p.price_per_m || Math.round(p.price_pkr / pieceLen(p)), unit_cost: p.cost_per_m, line_total: metrePrice(p, cm / 100) });
     } else {
-      if (qty > MAX_PIECES || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
+      if (metreMode(S) || qty > MAX_PIECES || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
       lines.push({ ...base, price: p.price_pkr, unit_cost: p.cost_price, line_total: p.price_pkr * qty });
     }
   }

@@ -30,5 +30,7 @@ jobs:
         run: node --no-warnings --import ./test-loader.mjs test-signin.mjs
       - name: Website content
         run: node --no-warnings --import ./test-loader.mjs test-site.mjs
+      - name: Till and metre stock
+        run: node --no-warnings --import ./test-loader.mjs test-pos.mjs
       - name: Stock, metres and home page slides
         run: node --no-warnings --import ./test-loader.mjs test-stock.mjs

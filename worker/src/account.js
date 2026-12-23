@@ -2,7 +2,7 @@
    Every request carries a Firebase ID token (Authorization: Bearer). The server checks it, then reads
    and writes only the rows of that customer's own account. Nothing here trusts the browser for
    prices, totals, statuses, roles or membership. */
-import { Bad, json, text, longText, body, sha, salt, money, notifyStmt, tooMany, catalogue } from './lib.js';
+import { Bad, json, text, longText, body, sha, salt, money, notifyStmt, tooMany, catalogue, getSettings, suitsLeft } from './lib.js';
 import { verifyIdToken } from './firebase.js';
 import { customerRewards, membershipSettings } from './rewards.js';
 import M from '../../data/measurements.json';
@@ -85,10 +85,10 @@ const need = acc => { if (!acc) throw new Bad(409, 'Finish creating your account
 
 /* ---------- public bespoke catalogue (no sign-in): prices, designs and fabric that can be stitched ---------- */
 export async function bespokePublic(env) {
-  const [S, D, list] = await Promise.all([bespokeSettings(env), designs(env), catalogue(env)]);
+  const [S, D, list, SS] = await Promise.all([bespokeSettings(env), designs(env), catalogue(env), getSettings(env)]);
   return {
     ...S, designs: D.map(({ active, sort, image_id, ...d }) => d),
-    fabrics: list.filter(p => p.status_sale === 'available' && p.stock > 0).map(p => ({ slug: p.slug, code: p.code, title: p.title, article: p.article || p.quality, colour: p.colour, colour_hex: p.colour_hex, grade: p.grade || '', price: p.price_pkr, max: Math.min(p.stock, S.max_suits), image: p.images[0] ? (p.images[0].small || p.images[0].src) : '' }))
+    fabrics: list.filter(p => p.status_sale === 'available' && suitsLeft(p, SS) > 0).map(p => ({ slug: p.slug, code: p.code, title: p.title, article: p.article || p.quality, colour: p.colour, colour_hex: p.colour_hex, grade: p.grade || '', price: p.price_pkr, max: Math.min(suitsLeft(p, SS), S.max_suits), image: p.images[0] ? (p.images[0].small || p.images[0].src) : '' }))
   };
 }
 
@@ -101,7 +101,8 @@ async function quoteBespoke(env, b) {
   if (!(suits >= 1 && suits <= S.max_suits)) throw new Bad(400, `Choose between 1 and ${S.max_suits} suits.`);
   const p = await env.DB.prepare("SELECT * FROM products WHERE slug = ? AND status = 'active' AND visible = 1").bind(text(b.fabric, 80)).first();
   if (!p) throw new Bad(409, 'That fabric is no longer on sale. Choose another.');
-  if (p.stock < suits) throw new Bad(409, p.stock ? `Only ${p.stock} ${p.stock === 1 ? 'piece' : 'pieces'} of ${p.title} are in stock. One piece makes one suit.` : `${p.title} is out of stock. Choose another fabric.`);
+  const left = suitsLeft(p, await getSettings(env));
+  if (left < suits) throw new Bad(409, left ? `Only enough ${p.title} for ${left} ${left === 1 ? 'suit' : 'suits'} is in stock.` : `${p.title} is out of stock. Choose another fabric.`);
   const price = pkg === 'designer' ? S.designer_price : S.standard_price;
   const tailoring = price * suits, fabric = p.price_pkr * suits, other = 0;
   return { S, p, pkg, suits, price, tailoring, fabric, other, total: tailoring + fabric + other };

@@ -3,7 +3,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var KEY = 'enzo_bag', data = null, live = false;
-  var LABEL = { available: 'In stock', reserved: 'Reserved', sold: 'Sold out' };
+  var LABEL = { available: 'In stock', reserved: 'Reserved', sold: 'Sold out', remnant: 'Remnant' };
   var JSONH = { 'content-type': 'application/json' };
   // The bag is a list of { s: slug, u: 'piece' or 'metre', q: quantity }. Older bags were a list of slugs.
   function bag(v) {
@@ -40,7 +40,7 @@
       had.forEach(function (x) {
         var p = all.filter(function (p) { return p.slug === x.s; })[0];
         if (!p) return;
-        if (x.u === 'metre') { var q = parseMetres(x.q); if (!live || !p.price_per_m || !(q > 0) || q > p.max_m || q < (p.m_min || 1) || !onStep(q, p.m_step)) return; items.push({ p: p, u: 'metre', q: q, price: Math.round(p.price_per_m * Math.round(q * 100) / 100) }); }
+        if (x.u === 'metre') { var q = parseMetres(x.q), cutP = p.cuts ? p.cuts[String(q)] : null; if (!live || !(q > 0) || q > p.max_m || (p.cuts ? cutP == null : (!p.price_per_m || q < (p.m_min || 1) || !onStep(q, p.m_step)))) return; items.push({ p: p, u: 'metre', q: q, price: p.cuts ? cutP : Math.round(p.price_per_m * Math.round(q * 100) / 100) }); }
         else { if (p.status !== 'available' || (live && !p.max)) return; var q = Math.max(1, Math.min(x.q || 1, p.max || 1)); items.push({ p: p, u: 'piece', q: q, price: p.price * q }); }
       });
       if (items.length !== had.length || items.some(function (x, i) { return x.q !== had[i].q; })) bag(items.map(function (x) { return { s: x.p.slug, u: x.u, q: x.q }; }));
@@ -89,8 +89,11 @@
     else if (t.nodeName === 'DIALOG') t.close();
     else if ((b = t.closest('[data-rm]'))) { var l = bag(); l.splice(Number(b.getAttribute('data-rm')), 1); bag(l); drawBag(); }
     else if ((b = t.closest('[data-add]'))) {
-      var list = bag(), s = b.getAttribute('data-add'), metre = $('input[name="unit"]:checked'), byM = metre && metre.value === 'metre';
-      if (byM) {
+      var list = bag(), s = b.getAttribute('data-add'), metre = $('input[name="unit"]:checked'), byM = metre && metre.value === 'metre', cut = $('input[name="cut"]:checked');
+      if (cut) {
+        // with metre stock: one cut of the chosen length; a second tap on the same length adds nothing twice
+        var cq = Number(cut.value); list = list.filter(function (x) { return !(x.s === s && x.u === 'metre' && x.q === cq); }).concat({ s: s, u: 'metre', q: cq });
+      } else if (byM) {
         var mi = $('#metres'), m = parseMetres(mi.value), max = Number(mi.getAttribute('data-max')) || 0, min = Number(mi.getAttribute('data-min')) || 1, step = Number(mi.getAttribute('data-step')) || 0.5;
         if (m > 0) mi.value = String(m);
         mi.setCustomValidity(isNaN(m) ? 'Enter metres as a number, for example 2.5 or 0.78.' : m < min ? 'Enter at least ' + fmtM(min) + '.' : max && m > max ? 'Only ' + fmtM(max) + ' is in stock.' : !onStep(m, step) ? 'We cut ' + stepWords(step) + '. Try ' + fmtM(Math.max(min, Math.floor(m / step) * step)) + ' or ' + fmtM(Math.ceil(m / step) * step) + '.' : '');
@@ -131,6 +134,20 @@
       $$('[data-status="' + p.slug + '"]').forEach(function (e) { var ok = p.status === 'available'; e.textContent = ok && e.getAttribute('data-ok') || LABEL[p.status]; if (e.hasAttribute('data-ok')) e.classList.toggle('ok', ok); });
       $$('[data-price="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price); });
       if (!add || p.slug !== add.getAttribute('data-add')) return;
+      if (p.cuts) {
+        // metre stock: the shop sells set cuts; lengths longer than what is left are switched off
+        var lens = Object.keys(p.cuts).map(Number).sort(function (a, c) { return a - c; }), any = live && p.status === 'available' && lens.some(function (c) { return c <= p.max_m; });
+        add.disabled = !any; add.textContent = any ? 'Add to bag' : p.status === 'remnant' ? 'Remnant: ' + fmtM(p.max_m) + ' left' : LABEL[p.status];
+        var mk0 = $('.make'); if (mk0 && !any) { mk0.hidden = true; $$('a[data-go]').forEach(function (a) { a.remove(); }); }
+        if (any && !$('.cuts')) {
+          var first = lens.filter(function (c) { return c <= p.max_m; })[0];
+          add.insertAdjacentHTML('beforebegin', '<fieldset class="units cuts"><legend>Choose your length <span class="muted">(' + fmtM(p.max_m) + ' in stock)</span></legend>' + lens.map(function (c) {
+            var on = c <= p.max_m; return '<label' + (on ? '' : ' class="muted"') + '><input type="radio" name="cut" value="' + c + '"' + (c === first ? ' checked' : '') + (on ? '' : ' disabled') + '> ' + fmtM(c) + ', ' + money(p.cuts[String(c)]) + (on ? '' : ' (not enough left)') + '</label>';
+          }).join('') + '</fieldset>');
+        }
+        if (p.pieces != null) $$('[data-pieces]').forEach(function (e) { e.textContent = fmtM(p.max_m); });
+        return;
+      }
       var byMetre = live && p.price_per_m && p.max_m >= 1, piece = p.status === 'available' && (!live || p.max > 0);
       add.disabled = !piece && !byMetre; add.textContent = add.disabled ? LABEL[p.status] : 'Add to bag';
       var mk = $('.make'); if (mk && !piece) { mk.hidden = true; $$('a[data-go]').forEach(function (a) { a.remove(); }); var pc = $('input[name="make"][value="piece"]'); if (pc) pc.checked = true; }

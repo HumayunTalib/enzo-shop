@@ -274,8 +274,8 @@
 
   var NAV = [
     ['Overview', [['', 'Dashboard', 'home', 'dashboard'], ['analytics', 'Analytics', 'chart', 'reports'], ['visitors', 'Visitors', 'users', 'visitors|site.analytics'], ['notifications', 'Notifications', 'bell', null, 'n-notes']]],
-    ['Sales', [['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
-    ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
+    ['Sales', [['pos', 'Till', 'wallet', 'pos'], ['pos-day', 'Today’s sales', 'list', 'pos'], ['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
+    ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['cuts', 'Metre stock & cuts', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
     ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
     ['Website', [['website', 'enzolhr.com content', 'layout', 'site.content|site.publish']]],
     ['Administration', [['users', 'Staff & roles', 'shield', 'users'], ['signin', 'Sign-in security', 'shield', null], ['audit', 'Audit log', 'list', 'audit']]]
@@ -876,7 +876,7 @@
       view.innerHTML = head('Staff & roles', 'Give each person their own sign-in, so every change is logged with their name. The role decides what they can open.') +
         '<div class="split"><div class="card flush">' + '<div class="tbl"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody><tr><td><b>Owner</b><span class="sub">Leave username empty to sign in</span></td><td>Super Administrator</td><td><span class="tag blue">Active</span></td><td>—</td><td></td></tr>' + d.users.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.username) + '</span></td><td>' + esc(d.roles[u.role]) + '</td><td>' + (u.active ? '<span class="tag blue">Active</span>' : '<span class="tag plain">Deactivated</span>') + '</td><td class="nowrap">' + when(u.last_login_at) + '</td><td><button type="button" class="ghost small" data-u="' + u.id + '">Edit</button></td></tr>'; }).join('') + '</tbody></table></div></div>' +
         '<form class="card" id="uf" autocomplete="off"><h3>Add a staff member</h3>' + field('Full name', 'name', '', 'required maxlength="80" placeholder="e.g. Ali Raza"') + field('Username', 'username', '', 'required pattern="[a-zA-Z0-9._-]{3,40}" title="3 to 40 letters, numbers, dots or dashes" maxlength="40" autocomplete="off" placeholder="e.g. ali.raza"', 'What they type to sign in. Letters, numbers, dots or dashes.') + select('Role', 'role', roles, 'orders', '', 'See what each role can do below.') + field('Password', 'password', '', 'type="password" required minlength="10" autocomplete="new-password"', 'At least 10 characters. Tell them in person, not in a group chat.') + '<p class="err" role="alert"></p><button>Create account</button></form></div>' +
-        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
+        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Cashier</dt><dd>Sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments. Cannot delete fabrics, void or refund, or manage staff.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
       bind($('#uf'), function (v) { return api('/users', { method: 'POST', body: v }); }, function () { toast('Account created. They can sign in now.', 'ok'); route(); });
       $$('[data-u]').forEach(function (b) {
         var u = d.users.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0];
@@ -993,6 +993,133 @@
     bind(box, function () { read(); return save({ slides: SL.map(function (s) { var o = Object.assign({}, s); delete o.image; delete o.image_m; delete o._new; return o; }) }); }, function () { toast('Slides saved. The shop updates within the hour.', 'ok'); route(); });
   }
 
+  /* ================= TILL (point of sale) =================
+     Sells from the same stock as the website. Stock refreshes every 10 seconds and after each sale. Each sale has its own
+     one-time number, so sending it twice (a double tap, a dropped connection) is answered with the first sale. A sale that
+     cannot reach the server is kept on this device and sent when the connection is back; the server checks stock again. */
+  var POSQ = 'enzo-till-queue', posTimer = 0;
+  var posQueue = function (v) { try { if (v) localStorage.setItem(POSQ, JSON.stringify(v)); return JSON.parse(localStorage.getItem(POSQ) || '[]'); } catch (e) { return []; } };
+  var uuid4 = function () { if (crypto.randomUUID) return crypto.randomUUID(); var b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join(''); return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20); };
+  var parseM = function (v) { var s = String(v == null ? '' : v).trim(); if (s.charAt(0) === '.') s = '0' + s; if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return NaN; return Math.round(Number(s) * 100) / 100; };
+  var mtr = function (m) { return (Math.round(m * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' m'; };
+  // the price of any length, worked in whole centimetres the same way as the server
+  var priceOf = function (s, m) { return s.price_per_m ? Math.round(s.price_per_m * Math.round(m * 100) / 100) : Math.round(s.price_pkr * Math.round(m * 100) / Math.round(s.length_m * 100)); };
+  function sendQueued() {
+    var q = posQueue(); if (!q.length || !navigator.onLine) return Promise.resolve();
+    return q.reduce(function (p, sale) {
+      return p.then(function () { return api('/pos/sale', { method: 'POST', body: sale }).then(function () { posQueue(posQueue().filter(function (x) { return x.order_uuid !== sale.order_uuid; })); toast('A sale kept offline has been sent.', 'ok'); })
+        .catch(function (e) { if (!/network|fetch|offline/i.test(e.message)) { posQueue(posQueue().filter(function (x) { return x.order_uuid !== sale.order_uuid; })); fail(new Error('A sale kept offline could not be saved: ' + e.message + ' Check the stock and sell it again.')); } }); });
+    }, Promise.resolve());
+  }
+  window.addEventListener('online', function () { sendQueued(); });
+  function printOut(html) {
+    var w = window.open('', '_blank', 'width=380,height=600'); if (!w) return toast('Allow pop-ups for this page to print.');
+    // 80 mm thermal paper; the page is printed from here, so it needs no script of its own
+    w.document.write('<!doctype html><title>Print</title><style>body{font:13px/1.35 ui-monospace,Menlo,Consolas,monospace;width:72mm;margin:0 auto;padding:6px}h1{font-size:15px;text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}.r{text-align:right}.big{font-size:20px;font-weight:700}hr{border:0;border-top:1px dashed #000}p{margin:4px 0}@page{size:80mm auto;margin:2mm}</style>' + html);
+    w.document.close(); w.focus();
+    setTimeout(function () { w.print(); }, 300);
+  }
+  function receiptHtml(r) {
+    return '<h1>ENZO Textiles</h1><p style="text-align:center">shop.enzolhr.com · Lahore</p><hr><p>' + esc(r.ref) + '<br>' + esc(when(r.at)) + '<br>' + esc(r.name) + (r.phone ? ' · ' + esc(r.phone) : '') + '</p><hr><table>' +
+      r.lines.map(function (l) { return '<tr><td>' + esc(l.title) + '<br>' + mtr(l.qty) + '</td><td class="r">' + money(l.line_total) + '</td></tr>'; }).join('') +
+      '</table><hr><table><tr><td class="big">Total</td><td class="r big">' + money(r.total) + '</td></tr>' + r.payments.map(function (p) { return '<tr><td>' + esc(p.method) + '</td><td class="r">' + money(p.amount) + '</td></tr>'; }).join('') + '</table><hr><p>Served by ' + esc(r.cashier) + '</p><p style="text-align:center">Thank you</p>';
+  }
+  function slipHtml(r) {
+    return '<h1>Cutting slip</h1><p class="big" style="text-align:center">' + esc(r.ref) + '</p><p>' + esc(when(r.at)) + '<br>Customer: ' + esc(r.name) + '</p><hr><table>' +
+      r.lines.map(function (l) { return '<tr><td class="big">' + mtr(l.qty) + '</td><td>' + esc(l.title) + '<br>' + esc(l.code) + '</td></tr>'; }).join('') + '</table><hr>' + (r.note ? '<p>Note: ' + esc(r.note) + '</p>' : '') + '<p>Cut by: ____________</p>';
+  }
+  function showReceipt(r) {
+    var done = modal('Sale ' + esc(r.ref) + (r.repeat ? ' (already saved)' : ''), '<p class="big-n">' + money(r.total) + '</p><ul class="list">' + r.lines.map(function (l) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.qty) + '</span><b>' + money(l.line_total) + '</b></li>'; }).join('') + '</ul><p class="muted">' + r.payments.map(function (p) { return esc(p.method) + ' ' + money(p.amount); }).join(' · ') + '</p><div class="actions"><button type="button" class="ghost" id="pr-rc">Print receipt</button><button type="button" class="ghost" id="pr-cs">Print cutting slip</button></div>', 'Next sale', 'blue', null, 'Close');
+    $('#pr-rc').onclick = function () { printOut(receiptHtml(r)); };
+    $('#pr-cs').onclick = function () { printOut(slipHtml(r)); };
+    return done;
+  }
+  pages.pos = function (arg, qs) {
+    clearInterval(posTimer);
+    var cart = [], D = null, find = '';
+    function load() { return api('/pos/stock').then(function (d) { D = d; }); }
+    function draw() {
+      if (!D.metre_mode) { view.innerHTML = head('Till', 'Sales at the shop counter.') + '<div class="card">' + empty('Stock is still counted in pieces', 'The till sells by the metre. Count stock in metres first.', 'layers', can('inventory') ? '<a class="btn blue small" href="#/cuts">Metre stock & cuts</a>' : '') + '</div>'; return; }
+      var list = D.shades.filter(function (s) { return !find || (s.title + ' ' + s.code + ' ' + s.colour).toLowerCase().indexOf(find) > -1; });
+      var total = cart.reduce(function (t, l) { return t + l.price; }, 0), waiting = posQueue().length;
+      view.innerHTML = head('Till', 'Tap a cut to add it. Stock is shared with the website and refreshes every 10 seconds.', '<div class="actions"><a class="btn ghost small" href="#/pos-day">Today’s sales</a></div>') +
+        (waiting ? '<p class="note">' + waiting + (waiting === 1 ? ' sale is' : ' sales are') + ' kept on this device and will be sent when the connection is back.</p>' : '') +
+        '<div class="grid2 till"><div><input class="search" id="tq" value="' + esc(find) + '" placeholder="Fabric, shade or SKU" aria-label="Find a fabric"><div class="till-grid">' +
+        list.map(function (s) {
+          var badge = s.metres <= 0 ? '<span class="tag plain">Sold out</span>' : s.remnant ? '<span class="tag warn">Remnant ' + mtr(s.metres) + '</span>' : '<span class="tag good">' + mtr(s.metres) + '</span>';
+          return '<div class="card till-s"><div class="card-h"><i class="swatch" style="background:' + esc(s.colour_hex) + '"></i><b>' + esc(s.title) + '</b>' + badge + '</div><p class="muted small">' + esc(s.code) + ' · ' + money(s.per_m) + ' a metre</p><div class="actions">' +
+            s.cuts.map(function (c) { return '<button type="button" class="small' + (c.ok ? '' : ' ghost') + '" data-cut="' + s.id + '" data-m="' + c.m + '"' + (c.ok ? '' : ' disabled') + '>' + mtr(c.m) + '<span class="sub">' + money(c.price) + '</span></button>'; }).join('') +
+            (s.metres > 0 ? '<form class="till-other" data-other="' + s.id + '"><input name="m" inputmode="decimal" autocomplete="off" placeholder="Other, e.g. 3.78" aria-label="Other length of ' + esc(s.title) + ' in metres"><button class="ghost small">Add</button></form>' : '') + '</div></div>';
+        }).join('') + '</div></div>' +
+        '<form class="card till-cart" id="sale"><h3>This sale</h3>' + (cart.length ? '<ul class="list">' + cart.map(function (l, i) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.m) + '</span><b>' + money(l.price) + '</b><button type="button" class="ghost small" data-rm="' + i + '" aria-label="Remove ' + esc(l.title) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted">No cuts yet.</p>') +
+        '<p class="big-n">' + money(total) + '</p><div class="row2">' + field('Customer name', 'name', '', 'maxlength="80" placeholder="Walk-in customer"') + field('Phone', 'phone', '', 'inputmode="tel" maxlength="20" placeholder="Optional"') + '</div>' +
+        '<div class="row3">' + field('Cash, PKR', 'cash', total || '', 'inputmode="numeric"') + field('Card, PKR', 'card', '', 'inputmode="numeric"') + field('Bank transfer, PKR', 'bank', '', 'inputmode="numeric"') + '</div>' +
+        field('Note', 'note', '', 'maxlength="300" placeholder="Optional, e.g. for bespoke order"') + '<p class="err" role="alert"></p><button class="blue"' + (cart.length ? '' : ' disabled') + '>Complete sale</button></form></div>';
+      $('#tq').oninput = function () { find = this.value.toLowerCase(); var p = this.selectionStart; draw(); var t = $('#tq'); t.focus(); t.setSelectionRange(p, p); };
+      $$('[data-cut]').forEach(function (b) { b.onclick = function () { addLine(Number(b.getAttribute('data-cut')), Number(b.getAttribute('data-m'))); }; });
+      $$('[data-other]').forEach(function (f) { f.onsubmit = function (e) { e.preventDefault(); var m = parseM(f.elements.m.value); if (!(m > 0)) return toast('Enter metres as a number, e.g. 3.78 or .78.'); addLine(Number(f.getAttribute('data-other')), m); }; });
+      $$('[data-rm]').forEach(function (b) { b.onclick = function () { cart.splice(Number(b.getAttribute('data-rm')), 1); draw(); }; });
+      var f = $('#sale');
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        var v = formData(f), err = $('.err', f), btn = $('button.blue', f), pays = ['cash', 'card', 'bank'].map(function (k) { return { method: k, amount: Math.round(Number(String(v[k] || '0').replace(/,/g, ''))) }; }).filter(function (p) { return p.amount > 0; });
+        var paid = pays.reduce(function (t, p) { return t + p.amount; }, 0);
+        if (paid !== total) { err.textContent = 'The payments add up to ' + money(paid) + ', but the sale is ' + money(total) + '.'; return; }
+        var sale = { order_uuid: uuid4(), lines: cart.map(function (l) { return { product_id: l.id, metres: l.m }; }), payments: pays, name: v.name, phone: v.phone, note: v.note };
+        busy(btn, true, 'Saving…');
+        api('/pos/sale', { method: 'POST', body: sale }).then(function (r) { cart = []; return load().then(function () { draw(); showReceipt(r); }); })
+          .catch(function (x) {
+            busy(btn, false);
+            if (/network|fetch|offline/i.test(x.message) || !navigator.onLine) { posQueue(posQueue().concat(sale)); cart = []; draw(); toast('No connection. The sale is kept on this device and will be sent when the connection is back. Stock is checked again then.'); return; }
+            err.textContent = x.message; load().then(draw);
+          });
+      };
+    }
+    function addLine(id, m) {
+      var s = D.shades.filter(function (x) { return x.id === id; })[0]; if (!s) return;
+      var taken = cart.filter(function (l) { return l.id === id; }).reduce(function (t, l) { return t + Math.round(l.m * 100); }, 0);
+      if (taken + Math.round(m * 100) > Math.round(s.metres * 100)) return toast('Only ' + mtr(s.metres - taken / 100) + ' of ' + s.title + ' is left.');
+      cart.push({ id: id, title: s.title, m: m, price: priceOf(s, m) }); draw();
+    }
+    return load().then(function () {
+      draw(); sendQueued();
+      posTimer = setInterval(function () { if (location.hash.indexOf('#/pos') !== 0 || location.hash.indexOf('#/pos-day') === 0) return clearInterval(posTimer); if (!$('#modal').hidden || document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; load().then(draw).catch(function () {}); }, 10000);
+    });
+  };
+  pages['pos-day'] = function (arg, qs) {
+    clearInterval(posTimer);
+    var day = qs.get('day') || '';
+    return api('/pos/day' + (day ? '?day=' + encodeURIComponent(day) : '')).then(function (d) {
+      view.innerHTML = head('Sales on ' + date(d.day), 'Till and website orders for the day, Pakistan time.', '<div class="actions"><a class="btn ghost small" href="#/pos">Back to the till</a></div>') +
+        '<form class="tools" id="dayf"><input type="date" name="day" value="' + esc(d.day) + '" aria-label="Day"><button class="ghost">Show</button></form>' +
+        '<div class="kpis">' + kpi('Till sales', money(d.till_total), { hero: 1, sub: n0(d.till_count) + (d.till_count === 1 ? ' sale' : ' sales') }) + Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
+        '<div class="card flush">' + (d.sales.length ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Where</th><th>What</th><th>Paid by</th><th class="num">Total</th></tr></thead><tbody>' + d.sales.map(function (s) {
+          return '<tr><td class="nowrap">' + esc(when(s.created_at)) + '</td><td>' + (s.channel === 'pos' ? '<button type="button" class="ghost small" data-rc="' + esc(s.ref) + '">' + esc(s.ref) + '</button>' : '<a href="#/orders?q=' + encodeURIComponent(s.ref) + '">' + esc(s.ref) + '</a>') + '</td><td>' + (s.channel === 'pos' ? 'Till' : 'Website') + '</td><td>' + esc(s.items || '') + '</td><td>' + esc(s.payment_method || '—') + '</td><td class="num">' + money(s.total) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : empty('No sales on this day', 'Till and website sales appear here.', 'bag')) + '</div>';
+      $('#dayf').onsubmit = function (e) { e.preventDefault(); location.hash = '#/pos-day?day=' + encodeURIComponent(this.day.value); };
+      $$('[data-rc]').forEach(function (b) { b.onclick = function () { api('/pos/receipt/' + b.getAttribute('data-rc')).then(showReceipt).catch(fail); }; });
+    });
+  };
+  /* Metre stock & cuts: count every shade in metres (one time), and choose the cut lengths sold online and at the till */
+  pages.cuts = function () {
+    clearInterval(posTimer);
+    return api('/stock-unit').then(function (d) {
+      var metre = d.mode === 'metre';
+      view.innerHTML = head('Metre stock & cuts', metre ? 'Stock is counted in metres. The website sells these cuts; the till also sells any length.' : 'Stock is counted in whole pieces today. Counting in metres lets the website sell set cuts and the till sell any length.') +
+        '<form class="card" id="cutf"><h3>Cut lengths</h3><p class="muted small">Sold on the website, and as quick buttons at the till. Separate them with commas.</p>' + field('Cuts in metres', 'cuts', d.cuts.join(', '), 'inputmode="decimal" placeholder="4, 4.5, 5, 6"') + '<p class="err" role="alert"></p>' + (d.can_switch ? '<button class="blue">' + (metre ? 'Save cut lengths' : 'Count stock in metres') + '</button>' : '<p class="muted small">Only the owner or a Super Administrator can change this.</p>') + '</form>' +
+        '<div class="card flush"><div class="card-h"><h3>' + (metre ? 'Prices of each cut' : 'What changes') + '</h3></div><div class="tbl"><table><thead><tr><th>Fabric</th>' + (metre ? '' : '<th class="num">Pieces now</th>') + '<th class="num">Metres' + (metre ? '' : ' after') + '</th>' + d.cuts.map(function (c) { return '<th class="num">' + mtr(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        d.shades.map(function (s) { return '<tr><td><b>' + esc(s.title) + '</b><span class="sub">' + esc(s.code) + (s.status !== 'active' ? ' · ' + esc(s.status) : '') + '</span></td>' + (metre ? '' : '<td class="num">' + n0(s.pieces) + ' × ' + mtr(s.length_m) + '</td>') + '<td class="num">' + mtr(metre ? s.metres_now : s.metres_after) + '</td>' + d.cuts.map(function (c) { return '<td class="num">' + money(s.cut_prices[c]) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        '</tbody></table></div><p class="muted small" style="padding:0 20px 16px">A cut is priced from the piece price: piece price ÷ piece length × cut. The 4 m price stays as it is today.</p></div>';
+      if (d.can_switch) bind($('#cutf'), function (v) {
+        var cuts = String(v.cuts).split(',').map(function (x) { return parseM(x); });
+        if (!cuts.length || cuts.some(function (c) { return !(c > 0); })) return Promise.reject(new Error('Enter cut lengths in metres, e.g. 4, 4.5, 5, 6.'));
+        var go = function () { return api('/stock-unit', { method: 'POST', body: { cuts: cuts } }); };
+        if (metre) return go();
+        return modal('Count stock in metres?', '<p>Every whole piece becomes its length in metres, for example 3 pieces of 4 m become 12 m. The website then sells cuts of ' + cuts.map(mtr).join(', ') + ', and the till sells any length. Each change is written to the stock log.</p>', 'Count in metres', 'blue', go).then(function (x) { if (!x) return false; });
+      }, function (r) { if (r !== false) { toast('Saved.', 'ok'); route(); } });
+    });
+  };
+
   /* ================= DELIVERY & PAYMENT ================= */
   pages.delivery = function () {
     return api('/settings').then(function (S) {
@@ -1012,7 +1139,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', website: 'Website content', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { pos: 'Till', 'pos-day': 'Today’s sales', cuts: 'Metre stock & cuts', '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', website: 'Website content', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   function route() {
     if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');

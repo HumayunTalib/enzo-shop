@@ -34,7 +34,7 @@ products.forEach((p, i) => {
   if (!/^[a-z0-9-]+$/.test(p.slug || '')) problems.push(`${who}: slug may only use a-z, 0-9 and -`);
   if (!/^#[0-9a-f]{6}$/i.test(p.colour_hex || '')) problems.push(`${who}: colour_hex must look like #1F2F63`);
   if (!(Number(p.price_pkr) > 0)) problems.push(`${who}: price_pkr must be a number above 0`);
-  if (!['available', 'reserved', 'sold'].includes(p.status)) problems.push(`${who}: status must be available, reserved or sold`);
+  if (!['available', 'reserved', 'sold', 'remnant'].includes(p.status)) problems.push(`${who}: status must be available, reserved, sold or remnant`);
   if (p.pieces != null && !(Number.isInteger(p.pieces) && p.pieces > 0)) problems.push(`${who}: pieces must be a whole number above 0, or left out`);
   if (seen.has(p.slug)) problems.push(`${who}: slug is used twice`);
   seen.add(p.slug);
@@ -69,7 +69,7 @@ const payBy = bankRows.length ? 'Raast or bank transfer' : 'Raast';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const money = n => 'PKR ' + Number(n).toLocaleString('en-US');
-const label = { available: 'In stock', reserved: 'Reserved', sold: 'Sold out' };
+const label = { available: 'In stock', reserved: 'Reserved', sold: 'Sold out', remnant: 'Remnant' };
 // qualities whose in-stock pieces read "Restocked" (admin settings can override with S.restocked, a list of quality names)
 const RESTOCKED = new Set(Array.isArray(S.restocked) ? S.restocked : ['Ayrish']);
 const okLabel = p => RESTOCKED.has(p.quality) ? 'Restocked' : label.available;

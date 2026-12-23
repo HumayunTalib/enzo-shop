@@ -4,8 +4,9 @@ import adminHtml from './admin/index.html';
 import adminJs from './admin/app.ui.js';
 import adminCss from './admin/app.ui.css';
 import { resolveSlides } from './slides.js';
-import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES, metreRule } from './lib.js';
+import { Bad, json, text, longText, sha, hex, money, phoneKey, body, getSettings, tooMany, catalogue, imgUrls, quote, metreSaleStmts, notifyStmt, auditStmt, stockAlerts, hashPassword, sameBytes, ROLES, can, MAX_PIECES, metreRule, metreMode, cutPrices, cutsOf } from './lib.js';
 import { adminApi, PRINT_JS } from './admin.js';
+import { posApi } from './pos.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { twoStepOn, newTicket, useTicket, twoStepApi } from './twostep.js';
@@ -32,6 +33,7 @@ async function exportData(env) {
     products: list.map(p => ({
       code: p.code, slug: p.slug, article: p.article || undefined, title: p.title, quality: p.quality, finish: p.finish || undefined, colour: p.colour, colour_hex: p.colour_hex,
       length_m: p.length_m, price_pkr: p.price_pkr, price_per_m: p.price_per_m || undefined, status: p.status_sale, pieces: p.show_stock && p.stock > 0 ? p.stock : undefined,
+      cuts: metreMode(S) ? cutPrices(p, S) : undefined, metres_left: metreMode(S) ? Math.round(p.stock_m * 100) / 100 : undefined,
       grade: p.grade === 'B' ? 'B' : undefined, seo_title: p.seo_title || undefined, seo_desc: p.seo_desc || undefined,
       description: p.description, note: p.note || undefined, images: p.images.length ? p.images.map(({ src, small }) => ({ src, small })) : undefined
     }))
@@ -44,8 +46,10 @@ async function publicApi(req, env, path) {
   // published enzolhr.com content, read by that site's "Website content" workflow (see site.js)
   if (path === '/api/site-content' && m === 'GET') return siteContent(env);
   if (path === '/api/stock' && m === 'GET') {
-    const [list, R] = await Promise.all([catalogue(env), getSettings(env).then(metreRule)]);
-    return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: p.status_sale === 'available' ? Math.min(p.stock, MAX_PIECES) : 0, max_m: p.price_per_m ? Math.round(p.stock_m * 100) / 100 : 0, m_step: R.step, m_min: R.min, pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
+    const [list, S] = await Promise.all([catalogue(env), getSettings(env)]), R = metreRule(S), M = metreMode(S);
+    // with metre stock the shop shows set cuts with their prices, and the metres left; cuts longer than what is left are off
+    return json(list.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, price_per_m: p.price_per_m || 0, status: p.status_sale, max: !M && p.status_sale === 'available' ? Math.min(p.stock, MAX_PIECES) : 0, max_m: M || p.price_per_m ? Math.round(p.stock_m * 100) / 100 : 0, m_step: R.step, m_min: R.min,
+      ...(M ? { unit: 'metre', cuts: cutPrices(p, S) } : {}), pieces: p.show_stock ? p.stock : undefined, image: p.images[0] ? (p.images[0].small || p.images[0].src) : `/images/products/${p.slug}/weave.svg` })), 200, { 'cache-control': 'public, max-age=20' });
   }
   if (path === '/api/export' && m === 'GET') return json(await exportData(env));
   if (path === '/api/quote' && m === 'POST') {
@@ -215,6 +219,8 @@ async function adminRoute(req, env, path) {
   if (site) return site;
   const hq = await hqApi(req, env, route, m, user);
   if (hq) return hq;
+  const pos = await posApi(req, env, route, m, user);
+  if (pos) return pos;
   return adminApi(req, env, route, m, user);
 }
 

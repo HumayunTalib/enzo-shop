@@ -1,5 +1,6 @@
 /* Admin API. Every route checks the signed-in user's role on the server. */
 import { resolveSlides, cleanSlides, slideTags, SLIDE_TAG, TONES, BUILTIN } from './slides.js';
+import { metreMode, cutsOf, cutPrices, pieceLen, DEFAULT_CUTS } from './lib.js';
 import { Bad, json, text, longText, int, optInt, num, slugify, money, phoneKey, body, csv, esc, getSettings, checkBank, catalogue, imgUrls, auditStmt, notifyStmt, stockAlerts, hashPassword, ROLES, can, need, range, DAY, SPEC_FIELDS, cleanSpecs, metresIn, piecesIn, METRE_STEPS } from './lib.js';
 import { dashboard, analytics, analyticsCsv, finance } from './reports.js';
 import { visitors, visitorsCsv } from './visitors.js';
@@ -55,9 +56,11 @@ async function stockFigures(env, productId) {
 async function releaseStmts(env, orderId, user, why) {
   const done = await env.DB.prepare("SELECT 1 FROM stock_moves WHERE order_id = ? AND kind = 'release' LIMIT 1").bind(orderId).first();
   if (done) return [];
-  const sales = (await env.DB.prepare("SELECT * FROM stock_moves WHERE order_id = ? AND kind = 'sale' AND product_id IS NOT NULL").bind(orderId).all()).results;
-  const s = [];
+  const sales = (await env.DB.prepare("SELECT m.*, p.length_m FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.order_id = ? AND m.kind = 'sale'").bind(orderId).all()).results;
+  const s = [], M = metreMode(await getSettings(env));
   for (const m of sales) {
+    // a piece sold before stock was counted in metres goes back as metres: one piece length each
+    if (M && m.unit === 'piece') { m.unit = 'metre'; m.qty = Math.round(m.qty * pieceLen(m) * 100) / 100; m.thaan_id = null; }
     s.push(env.DB.prepare(`UPDATE products SET ${m.unit === 'metre' ? 'stock_m = ROUND(stock_m + ?, 2)' : 'stock = stock + ?'} WHERE id = ?`).bind(-m.qty, m.product_id));
     if (m.thaan_id) s.push(env.DB.prepare('UPDATE thaans SET metres_left = ROUND(metres_left + ?, 2) WHERE id = ?').bind(-m.qty, m.thaan_id));
     s.push(env.DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) VALUES (?, ?, 'release', ?, ?, ?, ?, ?)").bind(m.product_id, m.thaan_id, m.unit, -m.qty, orderId, why, user.username));
@@ -195,7 +198,10 @@ export async function adminApi(req, env, route, m, user) {
   if (route === '/products' && m === 'POST') {
     need(user, 'products');
     const b = await body(req), p = productFields(b, user);
-    const stock = b.stock === '' || b.stock == null || String(b.stock).trim() === '0' ? 0 : piecesIn(b.stock, 0, 100000), stockM = b.stock_m === '' || b.stock_m == null || /^\s*0*(\.0*)?\s*$/.test(String(b.stock_m)) ? 0 : metresIn(b.stock_m, 0, 1000000);
+    let stock = b.stock === '' || b.stock == null || String(b.stock).trim() === '0' ? 0 : piecesIn(b.stock, 0, 100000);
+    let stockM = b.stock_m === '' || b.stock_m == null || /^\s*0*(\.0*)?\s*$/.test(String(b.stock_m)) ? 0 : metresIn(b.stock_m, 0, 1000000);
+    // with metre stock, opening pieces are entered as their length in metres
+    if (stock && metreMode(await getSettings(env))) { stockM = Math.round((stockM + stock * (Number(p.length_m) > 0 ? p.length_m : 4)) * 100) / 100; stock = 0; }
     const keys = Object.keys(p);
     try { r = await DB.prepare(`INSERT INTO products (${keys.join(', ')}, stock, stock_m) VALUES (${keys.map(() => '?').join(', ')}, ?, ?) RETURNING id`).bind(...Object.values(p), stock, stockM).first(); }
     catch (e) { throw new Bad(409, uniqueMsg(e)); }
@@ -241,7 +247,7 @@ export async function adminApi(req, env, route, m, user) {
       return json({ ok: true, slug: p.slug });
     }
     if (m === 'DELETE') {
-      need(user, 'products');
+      need(user, 'products.delete');
       const used = await DB.prepare('SELECT COUNT(*) AS n FROM order_items WHERE product_id = ?').bind(id).first();
       if (used.n) throw new Bad(409, 'This product has orders, so it is kept for your records. Archive it instead.');
       const p = await DB.prepare('SELECT title, code FROM products WHERE id = ?').bind(id).first();
@@ -309,6 +315,7 @@ export async function adminApi(req, env, route, m, user) {
     const p = await DB.prepare('SELECT * FROM products WHERE id = ?').bind(id).first();
     if (!p) throw new Bad(404, 'That fabric no longer exists. It may have been deleted.');
     const unit = b.unit === 'metre' ? 'metre' : 'piece', kind = String(b.kind);
+    if (unit === 'piece' && metreMode(await getSettings(env))) throw new Bad(400, 'Stock is counted in metres now. Record the change in metres, e.g. 4 for one piece of 4 m.');
     if (!['receive', 'damage', 'wastage', 'adjust', 'return'].includes(kind)) throw new Bad(400, 'Choose what happened to the stock.');
     if (kind === 'wastage' && unit === 'piece') throw new Bad(400, 'Wastage is recorded in metres.');
     let qty = unit === 'metre' ? metresIn(b.qty, -100000, 100000, kind === 'adjust') : piecesIn(b.qty, kind === 'adjust' ? -100000 : 1, 100000);
@@ -556,6 +563,38 @@ export async function adminApi(req, env, route, m, user) {
     if (!['new', 'replied', 'closed'].includes(st)) throw new Bad(400, 'That order stage does not exist. Reload the page and try again.');
     await DB.prepare('UPDATE enquiries SET status = ? WHERE id = ?').bind(st, Number(x[1])).run();
     return json({ ok: true });
+  }
+
+  /* Count stock in metres: every whole piece becomes its length in metres, in one transaction, logged per shade.
+     GET shows what would change and the price of each cut; POST does it (owner and Super Administrators only). */
+  if (route === '/stock-unit' && m === 'GET') {
+    need(user, 'inventory');
+    const S = await getSettings(env), cuts = cutsOf(S);
+    const rows = (await DB.prepare('SELECT id, code, title, colour, stock, stock_m, length_m, price_pkr, price_per_m, status FROM products ORDER BY quality, sort, id').all()).results;
+    return json({ mode: metreMode(S) ? 'metre' : 'piece', cuts, can_switch: user.role === 'super', shades: rows.map(p => ({ id: p.id, code: p.code, title: p.title, status: p.status, pieces: p.stock, length_m: pieceLen(p), metres_now: p.stock_m, metres_after: Math.round((p.stock_m + p.stock * pieceLen(p)) * 100) / 100, cut_prices: cutPrices(p, S) })) });
+  }
+  if (route === '/stock-unit' && m === 'POST') {
+    if (user.role !== 'super') throw new Bad(403, 'Only the owner or a Super Administrator can change how stock is counted.');
+    const b = await body(req), S = await getSettings(env);
+    const cuts = Array.isArray(b.cuts) ? [...new Set(b.cuts.map(c => metresIn(c, 0.5, 20)))].sort((a, c) => a - c).slice(0, 8) : cutsOf(S);
+    if (!cuts.length) throw new Bad(400, 'Keep at least one cut length.');
+    const s = [];
+    if (!metreMode(S)) {
+      const rows = (await DB.prepare('SELECT id, title, stock, length_m FROM products WHERE stock > 0').all()).results;
+      for (const p of rows) {
+        const add = Math.round(p.stock * pieceLen(p) * 100) / 100, note = `Counted in metres: ${p.stock} ${p.stock === 1 ? 'piece' : 'pieces'} of ${pieceLen(p)} m`;
+        s.push(DB.prepare("UPDATE products SET stock_m = ROUND(stock_m + ?, 2), stock = 0, updated_at = datetime('now') WHERE id = ? AND stock = ?").bind(add, p.id, p.stock),
+          DB.prepare("INSERT INTO stock_moves (product_id, kind, unit, qty, note, user) VALUES (?, 'adjust', 'piece', ?, ?, ?)").bind(p.id, -p.stock, note, user.username),
+          DB.prepare("INSERT INTO stock_moves (product_id, kind, unit, qty, note, user) VALUES (?, 'adjust', 'metre', ?, ?, ?)").bind(p.id, add, note, user.username));
+      }
+      S.stock_unit = 'metre';
+    }
+    const before = cutsOf(S).join(', ');
+    S.cuts = cuts;
+    s.push(DB.prepare("INSERT INTO settings (key, value) VALUES ('shop', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(S)),
+      A(s.length ? 'Counted stock in metres' : 'Changed cut lengths', 'settings', 'stock_unit', `Cuts ${cuts.join(', ')} m (before ${before} m)`));
+    await DB.batch(s);
+    return json({ ok: true, mode: 'metre', cuts });
   }
 
   /* settings, content, delivery and payment details */
