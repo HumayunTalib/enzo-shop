@@ -61,7 +61,7 @@
     var init = { method: opts.method || 'GET', headers: { 'x-enzo-admin': '1' }, credentials: 'same-origin' };
     if (opts.form) init.body = opts.form;
     else if (opts.body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
-    return fetch(BASE + path, init).then(function (r) {
+    return fetch(BASE + path, init).catch(function () { var x = new Error('No connection.'); x.offline = true; throw x; }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (r.status === 401 && d.signin) { showLogin(d.configured === false ? 'No owner password is set yet.' : ME ? 'Your session has ended. Sign in again to continue.' : ''); throw new Error('Sign in again.'); }
         if (!r.ok) throw new Error(d.error || 'Something went wrong.');
@@ -1010,21 +1010,38 @@
      Sells from the same stock as the website. Stock refreshes every 10 seconds and after each sale. Each sale has its own
      one-time number, so sending it twice (a double tap, a dropped connection) is answered with the first sale. A sale that
      cannot reach the server is kept on this device and sent when the connection is back; the server checks stock again. */
-  var POSQ = 'enzo-till-queue', posTimer = 0;
-  var posQueue = function (v) { try { if (v) localStorage.setItem(POSQ, JSON.stringify(v)); return JSON.parse(localStorage.getItem(POSQ) || '[]'); } catch (e) { return []; } };
+  var POSQ = 'enzo-till-queue', CACHE = 'enzo-till-cache', posTimer = 0, tillRefresh = null;
+  // each kept sale: { sale, state: 'waiting' | 'refused', error, at }. Older entries (a bare sale) are read as waiting.
+  var posQueue = function (v) { try { if (v) localStorage.setItem(POSQ, JSON.stringify(v)); return JSON.parse(localStorage.getItem(POSQ) || '[]').map(function (x) { return x && x.sale ? x : { sale: x, state: 'waiting', at: Date.now() }; }); } catch (e) { return []; } };
   var uuid4 = function () { if (crypto.randomUUID) return crypto.randomUUID(); var b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join(''); return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20); };
   var parseM = function (v) { var s = String(v == null ? '' : v).trim(); if (s.charAt(0) === '.') s = '0' + s; if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return NaN; return Math.round(Number(s) * 100) / 100; };
   var mtr = function (m) { return (Math.round(m * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' m'; };
   // the price of any length, worked in whole centimetres the same way as the server
   var priceOf = function (s, m) { return s.price_per_m ? Math.round(s.price_per_m * Math.round(m * 100) / 100) : Math.round(s.price_pkr * Math.round(m * 100) / Math.round(s.length_m * 100)); };
+  /* Send kept sales one at a time, oldest first. The server checks stock again and answers a sale it already has
+     with the first copy, so nothing is taken twice. A sale the server refuses (stock gone, shift closed) stays on this
+     device as needing attention, with the reason, until someone tries it again or removes it. */
+  var sending = false;
   function sendQueued() {
-    var q = posQueue(); if (!q.length || !navigator.onLine) return Promise.resolve();
-    return q.reduce(function (p, sale) {
-      return p.then(function () { return api('/pos/sale', { method: 'POST', body: sale }).then(function () { posQueue(posQueue().filter(function (x) { return x.order_uuid !== sale.order_uuid; })); toast('A sale kept offline has been sent.', 'ok'); })
-        .catch(function (e) { if (!/network|fetch|offline/i.test(e.message)) { posQueue(posQueue().filter(function (x) { return x.order_uuid !== sale.order_uuid; })); fail(new Error('A sale kept offline could not be saved: ' + e.message + ' Check the stock and sell it again.')); } }); });
-    }, Promise.resolve());
+    if (sending || !navigator.onLine) return Promise.resolve();
+    var q = posQueue().filter(function (x) { return x.state === 'waiting'; }); if (!q.length) return Promise.resolve();
+    sending = true;
+    var same = function (a) { return function (x) { return x.sale.order_uuid === a.sale.order_uuid; }; };
+    return q.reduce(function (p, item) {
+      return p.then(function (stop) {
+        if (stop) return true;
+        return api('/pos/sale', { method: 'POST', body: item.sale }).then(function (r) {
+          posQueue(posQueue().filter(function (x) { return !same(item)(x); })); toast('A sale kept on this device is saved as ' + r.ref + '.', 'ok'); return false;
+        }, function (e) {
+          if (e.offline || e.message === 'Sign in again.') return true;
+          posQueue(posQueue().map(function (x) { if (same(item)(x)) { x.state = 'refused'; x.error = e.message; } return x; }));
+          toast('A sale kept on this device could not be saved: ' + e.message, 'err'); return false;
+        });
+      });
+    }, Promise.resolve(false)).then(function () { sending = false; if (tillRefresh) tillRefresh(); }, function () { sending = false; });
   }
-  window.addEventListener('online', function () { sendQueued(); });
+  window.addEventListener('online', function () { sendQueued(); if (tillRefresh) tillRefresh(); });
+  setInterval(function () { if (posQueue().some(function (x) { return x.state === 'waiting'; })) sendQueued(); }, 20000);
   function printOut(html) {
     var w = window.open('', '_blank', 'width=380,height=600'); if (!w) return toast('Allow pop-ups for this page to print.');
     // 80 mm thermal paper; the page is printed from here, so it needs no script of its own
@@ -1041,6 +1058,15 @@
     return '<h1>Cutting slip</h1><p class="big" style="text-align:center">' + esc(r.ref) + '</p><p>' + esc(when(r.at)) + '<br>Customer: ' + esc(r.name) + '</p><hr><table>' +
       r.lines.map(function (l) { return '<tr><td class="big">' + mtr(l.qty) + '</td><td>' + esc(l.title) + '<br>' + esc(l.code) + '</td></tr>'; }).join('') + '</table><hr>' + (r.note ? '<p>Note: ' + esc(r.note) + '</p>' : '') + '<p>Cut by: ____________</p>';
   }
+  function bespokeReceiptHtml(r) {
+    return '<h1>ENZO Textiles</h1><p style="text-align:center">Bespoke payment</p><hr><p>' + esc(r.ref) + '<br>' + esc(when(r.at)) + '<br>' + esc(r.name) + (r.phone ? ' · ' + esc(r.phone) : '') + '<br>' + esc(r.fabric) + '</p><hr><table>' +
+      r.payments.map(function (p) { return '<tr><td>' + esc(p.method) + '</td><td class="r">' + money(p.amount) + '</td></tr>'; }).join('') + '<tr><td class="big">Paid now</td><td class="r big">' + money(r.paid_now) + '</td></tr></table><hr><table><tr><td>Order total</td><td class="r">' + money(r.total) + '</td></tr><tr><td>Paid so far</td><td class="r">' + money(r.paid_amount) + '</td></tr><tr><td><b>Balance due</b></td><td class="r"><b>' + money(r.due) + '</b></td></tr></table><hr><p>Received by ' + esc(r.cashier) + '</p>';
+  }
+  function showBespokeReceipt(r) {
+    var done = modal('Payment for ' + esc(r.ref) + (r.repeat ? ' (already saved)' : ''), '<p class="big-n">' + money(r.paid_now) + '</p><p class="muted">' + r.payments.map(function (p) { return esc(p.method) + ' ' + money(p.amount); }).join(' · ') + '</p><p>' + (r.due ? money(r.due) + ' still due.' : 'Paid in full.') + '</p><div class="actions"><button type="button" class="ghost" id="pr-bs">Print receipt</button></div>', 'Done', 'blue');
+    $('#pr-bs').onclick = function () { printOut(bespokeReceiptHtml(r)); };
+    return done;
+  }
   function showReceipt(r) {
     var done = modal('Sale ' + esc(r.ref) + (r.repeat ? ' (already saved)' : ''), '<p class="big-n">' + money(r.total) + '</p><ul class="list">' + r.lines.map(function (l) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.qty) + '</span><b>' + money(l.line_total) + '</b></li>'; }).join('') + '</ul><p class="muted">' + r.payments.map(function (p) { return esc(p.method) + ' ' + money(p.amount); }).join(' · ') + '</p><div class="actions"><button type="button" class="ghost" id="pr-rc">Print receipt</button><button type="button" class="ghost" id="pr-cs">Print cutting slip</button></div>', 'Next sale', 'blue', null, 'Close');
     $('#pr-rc').onclick = function () { printOut(receiptHtml(r)); };
@@ -1049,14 +1075,37 @@
   }
   pages.pos = function (arg, qs) {
     clearInterval(posTimer);
-    var cart = [], D = null, SH = null, find = '';
-    function load() { return Promise.all([api('/pos/stock'), api('/pos/shift')]).then(function (x) { D = x[0]; SH = x[1].shift; }); }
+    var cart = [], D = null, SH = null, find = '', OFF = null, BSR = null;
+    // the last stock and shift seen are kept on this device, so the till still works when the connection drops
+    function load() {
+      return Promise.all([api('/pos/stock'), api('/pos/shift')]).then(function (x) {
+        D = x[0]; SH = x[1].shift; OFF = null; try { localStorage.setItem(CACHE, JSON.stringify({ D: D, SH: SH, at: Date.now() })); } catch (e) {}
+      }, function (e) {
+        if (!e.offline) throw e;
+        var c = null; try { c = JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (x) {}
+        if (!c) throw new Error('No connection, and this device has no saved stock yet. Connect once to load the till.');
+        D = c.D; SH = c.SH; OFF = c.at;
+      });
+    }
+    // stock as the till should show it: the server's figure less any sales still kept on this device
+    function shadesNow() {
+      var held = {}; posQueue().forEach(function (x) { if (x.state === 'waiting') x.sale.lines.forEach(function (l) { held[l.product_id] = (held[l.product_id] || 0) + Math.round(Number(l.metres) * 100); }); });
+      return D.shades.map(function (s) {
+        var left = Math.max(0, Math.round(s.metres * 100) - (held[s.id] || 0)) / 100;
+        return Object.assign({}, s, { metres: left, remnant: left > 0 && left < (D.cuts[0] || 4), cuts: s.cuts.map(function (c) { return Object.assign({}, c, { ok: c.m <= left }); }) });
+      });
+    }
     function draw() {
       if (!D.metre_mode) { view.innerHTML = head('Till', 'Sales at the shop counter.') + '<div class="card">' + empty('Stock is still counted in pieces', 'The till sells by the metre. Count stock in metres first.', 'layers', can('inventory') ? '<a class="btn blue small" href="#/cuts">Metre stock & cuts</a>' : '') + '</div>'; return; }
-      var list = D.shades.filter(function (s) { return !find || (s.title + ' ' + s.code + ' ' + s.colour).toLowerCase().indexOf(find) > -1; });
-      var total = cart.reduce(function (t, l) { return t + l.price; }, 0), waiting = posQueue().length;
+      var SN = shadesNow(), list = SN.filter(function (s) { return !find || (s.title + ' ' + s.code + ' ' + s.colour).toLowerCase().indexOf(find) > -1; });
+      var total = cart.reduce(function (t, l) { return t + l.price; }, 0), Q = posQueue(), waiting = Q.filter(function (x) { return x.state === 'waiting'; }).length, refused = Q.filter(function (x) { return x.state === 'refused'; });
       view.innerHTML = head('Till', 'Tap a cut to add it. Stock is shared with the website and refreshes every 10 seconds.', '<div class="actions"><a class="btn ghost small" href="#/pos-day">Today’s sales</a></div>') + shiftBar() +
-        (waiting ? '<p class="note">' + waiting + (waiting === 1 ? ' sale is' : ' sales are') + ' kept on this device and will be sent when the connection is back.</p>' : '') +
+        (OFF ? '<p class="note">No connection. Showing stock saved at ' + esc(new Date(OFF).toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit' })) + '. Sales are kept on this device and sent when the connection is back; stock is checked again then.</p>' : '') +
+        (waiting ? '<p class="note">' + waiting + (waiting === 1 ? ' sale is' : ' sales are') + ' kept on this device and will be sent when the connection is back. Their metres are already taken off the stock shown here.</p>' : '') +
+        (refused.length ? '<div class="card"><h3>Kept sales that need you</h3><p class="muted small">The server did not take these. Nothing was charged to stock. Try again once the reason is fixed, or remove the sale and refund the customer if they paid.</p><ul class="list">' + refused.map(function (x) {
+          return '<li><span>' + esc(new Date(x.at).toLocaleString('en-PK', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' + x.sale.lines.map(function (l) { var sh = D.shades.filter(function (s) { return s.id === l.product_id; })[0]; return esc(sh ? sh.title : 'Fabric') + ' ' + mtr(Number(l.metres)); }).join(', ') + ' · ' + money(x.sale.payments.reduce(function (t, p) { return t + p.amount; }, 0)) +
+            '<span class="sub">' + esc(x.error || '') + '</span></span><span class="actions"><button type="button" class="ghost small" data-qretry="' + esc(x.sale.order_uuid) + '">Try again</button><button type="button" class="ghost small" data-qdrop="' + esc(x.sale.order_uuid) + '">Remove</button></span></li>';
+        }).join('') + '</ul></div>' : '') +
         '<div class="grid2 till"><div><input class="search" id="tq" value="' + esc(find) + '" placeholder="Fabric, shade or SKU" aria-label="Find a fabric"><div class="till-grid">' +
         list.map(function (s) {
           var badge = s.metres <= 0 ? '<span class="tag plain">Sold out</span>' : s.remnant ? '<span class="tag warn">Remnant ' + mtr(s.metres) + '</span>' : '<span class="tag good">' + mtr(s.metres) + '</span>';
@@ -1067,7 +1116,7 @@
         '<form class="card till-cart" id="sale"><h3>This sale</h3>' + (cart.length ? '<ul class="list">' + cart.map(function (l, i) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.m) + '</span><b>' + money(l.price) + '</b><button type="button" class="ghost small" data-rm="' + i + '" aria-label="Remove ' + esc(l.title) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted">No cuts yet.</p>') +
         '<p class="big-n">' + money(total) + '</p><div class="row2">' + field('Customer name', 'name', '', 'maxlength="80" placeholder="Walk-in customer"') + field('Phone', 'phone', '', 'inputmode="tel" maxlength="20" placeholder="Optional"') + '</div>' +
         '<div class="row3">' + field('Cash, PKR', 'cash', total || '', 'inputmode="numeric"') + field('Card, PKR', 'card', '', 'inputmode="numeric"') + field('Bank transfer, PKR', 'bank', '', 'inputmode="numeric"') + '</div>' +
-        field('Note', 'note', '', 'maxlength="300" placeholder="Optional, e.g. for bespoke order"') + '<p class="err" role="alert"></p><button class="blue"' + (cart.length && SH ? '' : ' disabled') + '>Complete sale</button>' + (SH ? '' : '<p class="muted small">Open the shift to take sales.</p>') + '</form></div>';
+        field('Note', 'note', '', 'maxlength="300" placeholder="Optional, e.g. for bespoke order"') + '<p class="err" role="alert"></p><button class="blue"' + (cart.length && SH ? '' : ' disabled') + '>Complete sale</button>' + (SH ? '' : '<p class="muted small">Open the shift to take sales.</p>') + '</form>' + bespokeCard() + '</div>';
       $('#tq').oninput = function () { find = this.value.toLowerCase(); var p = this.selectionStart; draw(); var t = $('#tq'); t.focus(); t.setSelectionRange(p, p); };
       $$('[data-cut]').forEach(function (b) { b.onclick = function () { addLine(Number(b.getAttribute('data-cut')), Number(b.getAttribute('data-m'))); }; });
       $$('[data-other]').forEach(function (f) { f.onsubmit = function (e) { e.preventDefault(); var m = parseM(f.elements.m.value); if (!(m > 0)) return toast('Enter metres as a number, e.g. 3.78 or .78.'); addLine(Number(f.getAttribute('data-other')), m); }; });
@@ -1083,13 +1132,16 @@
         api('/pos/sale', { method: 'POST', body: sale }).then(function (r) { cart = []; return load().then(function () { draw(); showReceipt(r); }); })
           .catch(function (x) {
             busy(btn, false);
-            if (/network|fetch|offline/i.test(x.message) || !navigator.onLine) { posQueue(posQueue().concat(sale)); cart = []; draw(); toast('No connection. The sale is kept on this device and will be sent when the connection is back. Stock is checked again then.'); return; }
+            if (x.offline) { posQueue(posQueue().concat({ sale: sale, state: 'waiting', at: Date.now() })); cart = []; draw(); toast('No connection. The sale is kept on this device and will be sent when the connection is back. Stock is checked again then.'); return; }
             err.textContent = x.message; load().then(draw);
           });
       };
-      bindShift();
+      bindShift(); bindBespoke();
+      $$('[data-qretry]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-qretry'); posQueue(posQueue().map(function (x) { if (x.sale.order_uuid === id) { x.state = 'waiting'; x.error = ''; } return x; })); draw(); sendQueued(); }; });
+      $$('[data-qdrop]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-qdrop'); ask('Remove this kept sale?', 'It was never saved, so no stock was taken. If the customer paid, give the money back.', 'Remove sale', function () { posQueue(posQueue().filter(function (x) { return x.sale.order_uuid !== id; })); draw(); return Promise.resolve(); }); }; });
     }
     function shiftBar() {
+      if (OFF && !SH) return '<div class="card shift-bar"><div><b>The shift was closed when the connection dropped</b><p class="muted small">Sales can be kept on this device only during an open shift. Reconnect to open one.</p></div></div>';
       if (!SH) return '<form class="card shift-bar" id="shopen"><div><b>The shift is closed</b><p class="muted small">Count the cash in the drawer before the first sale.</p></div>' + field('Cash in the drawer, PKR', 'opening_cash', '', 'inputmode="numeric" required placeholder="e.g. 5000"') + '<p class="err" role="alert"></p><button class="blue">Open shift</button></form>';
       return '<div class="card shift-bar"><div><b>Shift open</b><p class="muted small">Since ' + esc(when(SH.opened_at)) + ' by ' + esc(SH.opened_by) + ' · ' + money(SH.opening_cash) + ' at the start</p></div><div><span class="muted small">Cash that should be in the drawer</span><p class="big-n">' + money(SH.expected_now) + '</p></div><button type="button" class="ghost" id="shclose">Close shift</button></div>';
     }
@@ -1097,18 +1149,42 @@
       bind($('#shopen'), function (v) { return api('/pos/shift/open', { method: 'POST', body: v }); }, function () { toast('Shift open. You can take sales.', 'ok'); load().then(draw); });
       var c = $('#shclose'); if (!c) return;
       c.onclick = function () {
+        if (OFF) return toast('Closing the shift needs the connection, so the count is checked against every sale.');
         act('Close the shift', '<p class="muted">Count the cash in the drawer. It should hold ' + money(SH.expected_now) + ': ' + money(SH.opening_cash) + ' at the start, plus ' + money(SH.cash_in) + ' cash taken, less ' + money(SH.cash_out) + ' cash paid back.</p>' +
           field('Cash counted, PKR', 'counted_cash', '', 'inputmode="numeric" required') + area('Note', 'note', '', 'maxlength="300" rows="2" placeholder="Needed if the drawer is over or short"'), 'Close shift',
           function (v) { return api('/pos/shift/close', { method: 'POST', body: v }).then(function (r) { var d = r.shift.difference; toast(d ? 'Shift closed, ' + money(Math.abs(d)) + (d > 0 ? ' over.' : ' short. The owner has been told.') : 'Shift closed. The drawer matches.', d ? '' : 'ok'); }); })
           .then(function (v) { if (v) load().then(draw); });
       };
     }
+    /* bespoke deposits and balances at the counter: find the order, take the payment, print a receipt */
+    function bespokeCard() {
+      if (!can('bespoke.pay')) return '';
+      if (OFF) return '<div class="card"><h3>Bespoke payment</h3><p class="muted small">Needs the connection, so the balance is right.</p></div>';
+      return '<form class="card" id="bspf"><h3>Bespoke payment</h3><p class="muted small">A deposit or balance for a bespoke order. Cash counts in the drawer.</p><div class="till-other"><input name="q" value="' + esc(BSR ? BSR.q : '') + '" placeholder="Order number, name or phone" aria-label="Find a bespoke order"><button class="ghost small">Find</button></div>' +
+        (BSR ? (BSR.rows.length ? '<ul class="list">' + BSR.rows.map(function (o) { var due = o.total - o.paid_amount; return '<li><span>' + esc(o.ref) + ' · ' + esc(o.customer.name || '') + '<span class="sub">' + esc(o.customer.phone || '') + ' · ' + o.suits + ' × ' + esc(o.fabric.title || '') + ' · ' + esc(o.status_label || '') + '</span></span><b>' + (due > 0 ? money(due) + ' due' : 'Paid') + '</b>' + (due > 0 ? '<button type="button" class="ghost small" data-bpay="' + esc(o.ref) + '">Take payment</button>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="muted small">No open bespoke order matches.</p>') : '') + '</form>';
+    }
+    function bindBespoke() {
+      var f = $('#bspf'); if (!f) return;
+      f.onsubmit = function (e) { e.preventDefault(); var q = f.elements.q.value.trim(); if (q.length < 2) return toast('Type at least 2 letters or digits.'); api('/bespoke?status=open&q=' + encodeURIComponent(q)).then(function (d) { BSR = { q: q, rows: d.rows }; draw(); }).catch(fail); };
+      $$('[data-bpay]').forEach(function (b) {
+        b.onclick = function () {
+          var o = BSR.rows.filter(function (x) { return x.ref === b.getAttribute('data-bpay'); })[0], due = o.total - o.paid_amount, id = uuid4();
+          if (!SH) return toast('Open the shift first.');
+          act('Payment for ' + esc(o.ref), '<p class="muted">' + esc(o.customer.name || '') + ' · total ' + money(o.total) + ', paid ' + money(o.paid_amount) + ', <b>' + money(due) + ' due</b>.</p><div class="row3">' + field('Cash, PKR', 'cash', due, 'inputmode="numeric"') + field('Card, PKR', 'card', '', 'inputmode="numeric"') + field('Bank transfer, PKR', 'bank', '', 'inputmode="numeric"') + '</div>', 'Take payment', function (v) {
+            var pays = ['cash', 'card', 'bank'].map(function (k) { return { method: k, amount: Math.round(Number(String(v[k] || '0').replace(/,/g, ''))) }; }).filter(function (p) { return p.amount > 0; });
+            if (!pays.length) return Promise.reject(new Error('Enter the amount paid.'));
+            return api('/pos/bespoke-pay', { method: 'POST', body: { uuid: id, ref: o.ref, payments: pays } }).then(function (r) { BSR = null; setTimeout(function () { load().then(draw).then(function () { showBespokeReceipt(r); }); }, 0); });
+          });
+        };
+      });
+    }
     function addLine(id, m) {
-      var s = D.shades.filter(function (x) { return x.id === id; })[0]; if (!s) return;
+      var s = shadesNow().filter(function (x) { return x.id === id; })[0]; if (!s) return;
       var taken = cart.filter(function (l) { return l.id === id; }).reduce(function (t, l) { return t + Math.round(l.m * 100); }, 0);
       if (taken + Math.round(m * 100) > Math.round(s.metres * 100)) return toast('Only ' + mtr(s.metres - taken / 100) + ' of ' + s.title + ' is left.');
       cart.push({ id: id, title: s.title, m: m, price: priceOf(s, m) }); draw();
     }
+    tillRefresh = function () { if (location.hash.replace(/\?.*$/, '') !== '#/pos' || !$('#modal').hidden) return; load().then(draw).catch(function () {}); };
     return load().then(function () {
       draw(); sendQueued();
       posTimer = setInterval(function () { if (location.hash.indexOf('#/pos') !== 0 || location.hash.indexOf('#/pos-day') === 0) return clearInterval(posTimer); if (!$('#modal').hidden || document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; load().then(draw).catch(function () {}); }, 10000);
@@ -1120,11 +1196,12 @@
     return api('/pos/day' + (day ? '?day=' + encodeURIComponent(day) : '')).then(function (d) {
       view.innerHTML = head('Sales on ' + date(d.day), 'Till and website orders for the day, Pakistan time.', '<div class="actions"><a class="btn ghost small" href="#/pos">Back to the till</a></div>') +
         '<form class="tools" id="dayf"><input type="date" name="day" value="' + esc(d.day) + '" aria-label="Day"><button class="ghost">Show</button></form>' +
-        '<div class="kpis">' + kpi('Till sales', money(d.till_total), { hero: 1, sub: n0(d.till_count) + (d.till_count === 1 ? ' sale' : ' sales') }) + Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
+        '<div class="kpis">' + kpi('Till sales', money(d.till_total), { hero: 1, sub: n0(d.till_count) + (d.till_count === 1 ? ' sale' : ' sales') }) + (d.bespoke_total ? kpi('Bespoke payments', money(d.bespoke_total), { sub: n0(d.bespoke.length) + ' at the till' }) : '') + Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
         '<div class="card flush">' + (d.sales.length ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Where</th><th>What</th><th>Paid by</th><th class="num">Total</th><th><span class="sr">Actions</span></th></tr></thead><tbody>' + d.sales.map(function (s) {
           return '<tr><td class="nowrap">' + esc(when(s.created_at)) + '</td><td>' + (s.channel === 'pos' ? '<button type="button" class="ghost small" data-rc="' + esc(s.ref) + '">' + esc(s.ref) + '</button>' : '<a href="#/orders?q=' + encodeURIComponent(s.ref) + '">' + esc(s.ref) + '</a>') + '</td><td>' + (s.channel === 'pos' ? 'Till' : 'Website') + '</td><td>' + esc(s.items || '') + (s.status === 'cancelled' ? ' <span class="tag plain">Voided</span>' : s.status === 'refunded' ? ' <span class="tag plain">Refunded</span>' : '') + '</td><td>' + esc(s.payment_method || '—') + '</td><td class="num">' + money(s.total) + '</td><td class="nowrap">' +
             (s.channel === 'pos' && d.can_void && s.status !== 'cancelled' && s.status !== 'refunded' ? '<button type="button" class="ghost small" data-refund="' + esc(s.ref) + '">Refund</button> <button type="button" class="ghost small" data-void="' + esc(s.ref) + '">Void</button>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : empty('No sales on this day', 'Till and website sales appear here.', 'bag')) + '</div>';
+        }).join('') + '</tbody></table></div>' : empty('No sales on this day', 'Till and website sales appear here.', 'bag')) + '</div>' +
+        (d.bespoke.length ? '<div class="card flush"><h3>Bespoke payments at the till</h3><div class="tbl"><table><thead><tr><th>Time</th><th>Bespoke order</th><th>Paid by</th><th>Taken by</th><th class="num">Amount</th></tr></thead><tbody>' + d.bespoke.map(function (b) { return '<tr><td class="nowrap">' + esc(when(b.at)) + '</td><td>' + (can('bespoke') ? '<a href="#/bespoke/' + esc(b.ref) + '">' + esc(b.ref) + '</a>' : esc(b.ref)) + '</td><td>' + esc(b.method) + '</td><td>' + esc(b.user) + '</td><td class="num">' + money(b.amount) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '');
       $('#dayf').onsubmit = function (e) { e.preventDefault(); location.hash = '#/pos-day?day=' + encodeURIComponent(this.day.value); };
       $$('[data-rc]').forEach(function (b) { b.onclick = function () { api('/pos/receipt/' + b.getAttribute('data-rc')).then(showReceipt).catch(fail); }; });
       $$('[data-void]').forEach(function (b) { b.onclick = function () { voidSale(b.getAttribute('data-void'), d.needs_pin); }; });
@@ -1202,11 +1279,12 @@
         '<form class="tools" id="tdf"><label>From <input type="date" name="from" value="' + esc(d.from) + '"></label><label>To <input type="date" name="to" value="' + esc(d.to) + '"></label>' +
         '<select name="cut" aria-label="Cut length"><option value="">Any cut length</option>' + cuts.map(function (c) { return '<option value="' + c + '"' + (d.cut === c ? ' selected' : '') + '>' + mtr(c) + ' cuts</option>'; }).join('') + '</select>' +
         '<select name="method" aria-label="Payment method"><option value="">Any payment</option>' + [['cash', 'Cash'], ['card', 'Card'], ['bank', 'Bank transfer']].map(function (m) { return '<option value="' + m[0] + '"' + (d.method === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select><button class="ghost">Show</button></form>' +
-        '<div class="kpis">' + kpi('Net takings', money(d.net), { hero: 1, sub: n0(d.count) + (d.count === 1 ? ' sale' : ' sales') + (d.voided ? ', ' + n0(d.voided) + ' voided' : '') }) + kpi('Taken', money(d.taken)) + kpi('Paid back', money(d.refunds)) +
+        '<div class="kpis">' + kpi('Net takings', money(d.net), { hero: 1, sub: n0(d.count) + (d.count === 1 ? ' sale' : ' sales') + (d.voided ? ', ' + n0(d.voided) + ' voided' : '') }) + kpi('Taken', money(d.taken), { sub: d.bespoke_total ? 'includes ' + money(d.bespoke_total) + ' bespoke' : '' }) + kpi('Paid back', money(d.refunds)) +
           Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
         '<div class="grid2"><div class="card flush"><h3>By cut length</h3>' + (cutHtml ? '<div class="tbl"><table><thead><tr><th>Cut</th><th class="num">Cuts sold</th><th class="num">Metres</th><th class="num">Sales</th></tr></thead><tbody>' + cutHtml + '</tbody></table></div>' : empty('No cuts sold', '', 'layers')) + '</div>' +
         '<div class="card flush"><div class="card-h"><h3>Shifts and drawer counts</h3><a class="btn ghost small" href="#/shifts">All shifts</a></div>' + (shHtml ? '<div class="tbl"><table><thead><tr><th>Opened</th><th>By</th><th>Closed</th><th class="num">Start</th><th class="num">Cash taken</th><th class="num">Cash paid back</th><th class="num">Should hold</th><th class="num">Counted</th><th class="num">Difference</th><th>Note</th></tr></thead><tbody>' + shHtml + '</tbody></table></div>' : empty('No shifts yet', 'Shifts open and close on the Till page.', 'wallet')) + '</div></div>' +
         '<div class="card flush"><h3>Sales</h3>' + (rowsHtml ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Customer</th><th>Cuts</th><th>Paid by</th><th>Cashier</th><th></th>' + sth('Total', 'n', 'num') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' : empty('No till sales', 'Change the days or filters above.', 'bag')) + '</div>' +
+        (d.bespoke.length ? '<div class="card flush"><h3>Bespoke payments at the till</h3><div class="tbl"><table><thead><tr><th>Time</th><th>Bespoke order</th><th>Customer</th><th>Paid by</th><th>Taken by</th><th class="num">Amount</th></tr></thead><tbody>' + d.bespoke.map(function (b) { return '<tr><td class="nowrap">' + esc(when(b.at)) + '</td><td><a href="#/bespoke/' + esc(b.ref) + '">' + esc(b.ref) + '</a></td><td>' + esc(b.name) + '</td><td>' + esc(b.method) + '</td><td>' + esc(b.user) + '</td><td class="num">' + money(b.amount) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '') +
         (can('bespoke') ? section('Bespoke orders waiting', '<a class="btn ghost small" href="#/bespoke?status=open">All bespoke orders</a>') + '<div class="bsq">' + bsHtml + '</div>' : '') +
         (pin.can_set && !pin.set ? '<p class="note">No till PIN is set yet, so cashiers cannot void or refund. <a href="#/till-settings">Set the PIN</a></p>' : '');
       $('#tdf').onsubmit = function (e) { e.preventDefault(); var v = formData(this), q = new URLSearchParams(); Object.keys(v).forEach(function (k) { if (v[k]) q.set(k, v[k]); }); location.hash = '#/pos-admin' + (q.toString() ? '?' + q : ''); };

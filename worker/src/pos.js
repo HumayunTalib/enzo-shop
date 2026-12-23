@@ -24,9 +24,17 @@ export async function ensurePosColumns(env) {
   if (!icols.includes('refunded')) s.push(env.DB.prepare('ALTER TABLE order_items ADD COLUMN refunded INTEGER NOT NULL DEFAULT 0'));
   // one shift is open at a time: open is 1 while the shift runs and empty once it is closed (UNIQUE allows many empties)
   s.push(env.DB.prepare(`CREATE TABLE IF NOT EXISTS pos_shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, open INTEGER UNIQUE, opened_at TEXT NOT NULL DEFAULT (datetime('now')), opened_by TEXT NOT NULL,
-    opening_cash INTEGER NOT NULL DEFAULT 0, closed_at TEXT, closed_by TEXT, counted_cash INTEGER, expected_cash INTEGER, note TEXT NOT NULL DEFAULT '')`));
+    opening_cash INTEGER NOT NULL DEFAULT 0, closed_at TEXT, closed_by TEXT, counted_cash INTEGER, expected_cash INTEGER, note TEXT NOT NULL DEFAULT '',
+    start_pay INTEGER, start_bsp INTEGER, end_pay INTEGER, end_bsp INTEGER)`));
+  // shift edges as payment row numbers (added after phase 2; older shifts keep using times)
+  const scols = (await env.DB.prepare('PRAGMA table_info(pos_shifts)').all()).results.map(c => c.name);
+  if (scols.length) for (const c of ['start_pay', 'start_bsp', 'end_pay', 'end_bsp']) if (!scols.includes(c)) s.push(env.DB.prepare(`ALTER TABLE pos_shifts ADD COLUMN ${c} INTEGER`));
   // the owner's till PIN, kept as a PBKDF2 hash, never the PIN itself
   s.push(env.DB.prepare('CREATE TABLE IF NOT EXISTS pos_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)'));
+  // bespoke deposits and balances paid at the counter: one row per payment method, so the drawer count and the
+  // dashboard know how each was paid; the till's one-time number makes a repeated payment count once
+  s.push(env.DB.prepare(`CREATE TABLE IF NOT EXISTS pos_bespoke_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL DEFAULT (datetime('now')),
+    order_id INTEGER NOT NULL, ref TEXT NOT NULL, method TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount > 0), uuid TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', UNIQUE (uuid, method))`));
   await env.DB.batch(s);
   ready = true;
 }
@@ -55,15 +63,23 @@ async function receipt(env, where, arg) {
 /* ---------- shifts: the cash drawer from opening to closing ---------- */
 const openShift = DB => DB.prepare('SELECT * FROM pos_shifts WHERE open = 1').first();
 // cash taken and paid back at the till between two times (refunds paid in cash take money out of the drawer)
-async function drawer(DB, from, to) {
+// cash taken and paid back at the till during one shift. A shift remembers the last payment row when it opened and
+// when it closed, so every payment belongs to exactly one shift, even two in the same second. (Shifts opened before
+// that was added fall back to the times.)
+async function drawer(DB, sh) {
+  const byId = sh.start_pay != null;
+  const w = byId ? 'p.id > ? AND p.id <= ?' : 'p.at >= ? AND p.at <= ?', wb = byId ? 'id > ? AND id <= ?' : 'at >= ? AND at <= ?';
+  const a = byId ? [sh.start_pay, sh.end_pay ?? 1e15] : [sh.opened_at, sh.closed_at || '9999-12-31'], ab = byId ? [sh.start_bsp, sh.end_bsp ?? 1e15] : a;
   const r = await DB.prepare(`SELECT COALESCE(SUM(CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END), 0) AS cash_in, COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN p.amount ELSE 0 END), 0) AS cash_out
-    FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.channel = 'pos' AND p.method = 'Cash' AND p.kind IN ('payment', 'refund') AND p.at >= ? AND p.at <= ?`).bind(from, to || '9999-12-31').first();
-  return { cash_in: r.cash_in, cash_out: r.cash_out };
+    FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.channel = 'pos' AND p.method = 'Cash' AND p.kind IN ('payment', 'refund') AND ${w}`).bind(...a).first();
+  const bsp = await DB.prepare(`SELECT COALESCE(SUM(amount), 0) AS n FROM pos_bespoke_payments WHERE method = 'Cash' AND ${wb}`).bind(...ab).first();
+  const last = sh.closed_at ? {} : await DB.prepare('SELECT (SELECT COALESCE(MAX(id), 0) FROM payments) AS p, (SELECT COALESCE(MAX(id), 0) FROM pos_bespoke_payments) AS b').first();
+  return { cash_in: r.cash_in + bsp.n, cash_out: r.cash_out, bespoke_cash: bsp.n, last_pay: last.p, last_bsp: last.b };
 }
 async function shiftView(DB, sh) {
   if (!sh) return null;
-  const d = await drawer(DB, sh.opened_at, sh.closed_at), expected = sh.opening_cash + d.cash_in - d.cash_out;
-  return { ...sh, open: !!sh.open, ...d, expected_now: sh.closed_at ? sh.expected_cash : expected, difference: sh.closed_at ? sh.counted_cash - sh.expected_cash : null };
+  const d = await drawer(DB, sh), expected = sh.opening_cash + d.cash_in - d.cash_out;
+  return { ...sh, open: !!sh.open, ...d, last_pay: d.last_pay, last_bsp: d.last_bsp, expected_now: sh.closed_at ? sh.expected_cash : expected, difference: sh.closed_at ? sh.counted_cash - sh.expected_cash : null };
 }
 
 /* ---------- the owner's PIN: voids and refunds by staff who cannot approve them alone ---------- */
@@ -103,8 +119,14 @@ async function tillSales(env, q) {
   const pays = ids.length ? (await DB.prepare(`SELECT kind, method, SUM(amount) AS amount FROM payments WHERE order_id IN (SELECT id FROM orders o WHERE ${where.join(' AND ')}) GROUP BY kind, method`).bind(...args).all()).results : [];
   const live = rows.filter(r => r.status !== 'cancelled'), byCut = {};
   for (const l of lines) { if (l.refunded) continue; const k = String(Math.round(l.qty * 100) / 100); byCut[k] = byCut[k] || { cuts: 0, metres: 0, total: 0 }; byCut[k].cuts++; byCut[k].metres = Math.round((byCut[k].metres + l.qty) * 100) / 100; byCut[k].total += l.line_total; }
+  const bsp = (await DB.prepare(`SELECT b.ref, b.at, b.method, b.amount, b.user, t.customer FROM pos_bespoke_payments b LEFT JOIN tailoring_orders t ON t.id = b.order_id
+    WHERE date(b.at, '+5 hours') >= ? AND date(b.at, '+5 hours') <= ?${PAY[meth] ? ' AND b.method = ?' : ''} ORDER BY b.id DESC LIMIT 500`).bind(from, to, ...(PAY[meth] ? [PAY[meth]] : [])).all()).results
+    .map(b => ({ ref: b.ref, at: b.at, method: b.method, amount: b.amount, user: b.user, name: (() => { try { return JSON.parse(b.customer).name || ''; } catch (e) { return ''; } })() }));
+  const bspTotal = cut > 0 ? 0 : bsp.reduce((t, b) => t + b.amount, 0);
+  for (const b of cut > 0 ? [] : bsp) pays.push({ kind: 'payment', method: b.method, amount: b.amount });
   const sum = k => pays.filter(p => p.kind === k).reduce((t, p) => t + p.amount, 0);
   return { from, to, cut: cut > 0 ? cut : null, method: PAY[meth] ? meth : null, rows: rows.map(({ id, ...r }) => ({ ...r, status: r.status === 'cancelled' ? 'voided' : r.status })),
+    bespoke: cut > 0 ? [] : bsp, bespoke_total: bspTotal,
     count: live.length, voided: rows.length - live.length, taken: sum('payment'), refunds: sum('refund'), net: sum('payment') - sum('refund'),
     by_method: Object.fromEntries(Object.values(PAY).map(m => [m, pays.filter(p => p.method === m).reduce((t, p) => t + (p.kind === 'payment' ? p.amount : -p.amount), 0)])),
     by_cut: Object.entries(byCut).sort((a, b) => Number(a[0]) - Number(b[0])).map(([m, v]) => ({ m: Number(m), ...v })) };
@@ -200,7 +222,9 @@ export async function posApi(req, env, route, m, user) {
       FROM orders o WHERE date(o.created_at, '+5 hours') = ? ORDER BY o.id DESC LIMIT 300`).bind(day).all()).results;
     const till = rows.filter(r => r.channel === 'pos' && r.status !== 'cancelled' && r.status !== 'refunded');
     const by = {}; for (const r of till) by[r.payment_method] = (by[r.payment_method] || 0) + r.total;
-    return json({ day, sales: rows, till_total: till.reduce((s, r) => s + r.total, 0), till_count: till.length, by_method: by, can_void: true, needs_pin: !can(user, 'pos.void'), can_report: can(user, 'pos.report') });
+    const bsp = (await DB.prepare("SELECT ref, at, method, amount, user FROM pos_bespoke_payments WHERE date(at, '+5 hours') = ? ORDER BY id DESC").bind(day).all()).results;
+    for (const b of bsp) by[b.method] = (by[b.method] || 0) + b.amount;
+    return json({ day, sales: rows, bespoke: bsp, bespoke_total: bsp.reduce((t, b) => t + b.amount, 0), till_total: till.reduce((s, r) => s + r.total, 0), till_count: till.length, by_method: by, can_void: true, needs_pin: !can(user, 'pos.void'), can_report: can(user, 'pos.report') });
   }
 
   /* shifts */
@@ -214,7 +238,7 @@ export async function posApi(req, env, route, m, user) {
     const b = await body(req), cash = Math.round(Number(String(b.opening_cash ?? '').replace(/,/g, '')));
     if (!Number.isFinite(cash) || cash < 0 || cash > 100000000) throw new Bad(400, 'Enter the cash in the drawer in rupees, e.g. 5000, or 0.');
     try {
-      await DB.batch([DB.prepare('INSERT INTO pos_shifts (open, opened_by, opening_cash) VALUES (1, ?, ?)').bind(user.name, cash),
+      await DB.batch([DB.prepare('INSERT INTO pos_shifts (open, opened_by, opening_cash, start_pay, start_bsp) VALUES (1, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM payments), (SELECT COALESCE(MAX(id), 0) FROM pos_bespoke_payments))').bind(user.name, cash),
         auditStmt(env, user, 'Opened till shift', 'shift', '', `${money(cash)} in the drawer`)]);
     } catch (e) { if (/UNIQUE/i.test(String(e.message))) throw new Bad(409, 'A shift is already open. Close it first.'); throw e; }
     return json({ shift: await shiftView(DB, await openShift(DB)) });
@@ -228,7 +252,7 @@ export async function posApi(req, env, route, m, user) {
     const v = await shiftView(DB, sh), diff = counted - v.expected_now, note = longText(b.note, 300);
     if (diff !== 0 && note.length < 3) throw new Bad(400, `The drawer is ${money(Math.abs(diff))} ${diff > 0 ? 'over' : 'short'}. Add a note saying why.`);
     await DB.batch([
-      DB.prepare("UPDATE pos_shifts SET open = NULL, closed_at = datetime('now'), closed_by = ?, counted_cash = ?, expected_cash = ?, note = ? WHERE id = ? AND open = 1").bind(user.name, counted, v.expected_now, note, sh.id),
+      DB.prepare("UPDATE pos_shifts SET open = NULL, closed_at = datetime('now'), closed_by = ?, counted_cash = ?, expected_cash = ?, note = ?, end_pay = ?, end_bsp = ? WHERE id = ? AND open = 1").bind(user.name, counted, v.expected_now, note, v.last_pay, v.last_bsp, sh.id),
       auditStmt(env, user, 'Closed till shift', 'shift', String(sh.id), `Expected ${money(v.expected_now)}, counted ${money(counted)}${diff ? `, ${money(Math.abs(diff))} ${diff > 0 ? 'over' : 'short'}` : ''}`),
       ...(diff ? [notifyStmt(env, 'till', `Till drawer ${diff > 0 ? 'over' : 'short'} by ${money(Math.abs(diff))}`, `Shift closed by ${user.name}: ${note}`, '#/pos-admin')] : [])
     ]);
@@ -310,6 +334,45 @@ export async function posApi(req, env, route, m, user) {
     const d = await tillSales(env, url.searchParams);
     if (url.searchParams.get('format') === 'csv') return csv(d.rows.map(r => ({ ...r, created_at: r.created_at })), ['ref', 'created_at', 'name', 'phone', 'items', 'payment_method', 'total', 'refunded', 'status', 'cashier'], `enzo-till-${d.from}-to-${d.to}`);
     return json({ ...d, can_set_pin: user.role === 'super' });
+  }
+
+  /* bespoke deposits and balances paid at the till (open shift; counted in the drawer) */
+  if (route === '/pos/bespoke-pay' && m === 'POST') {
+    need(user, 'pos'); need(user, 'bespoke.pay');
+    const b = await body(req), uuid = String(b.uuid || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) throw new Bad(400, 'This payment lost its number. Reload the till and try again.');
+    const bspReceipt = async () => {
+      const rows = (await DB.prepare('SELECT * FROM pos_bespoke_payments WHERE uuid = ? ORDER BY id').bind(uuid).all()).results;
+      if (!rows.length) return null;
+      const t = await DB.prepare('SELECT ref, customer, fabric, suits, total, paid_amount, status FROM tailoring_orders WHERE id = ?').bind(rows[0].order_id).first();
+      const cu = JSON.parse(t.customer || '{}'), fa = JSON.parse(t.fabric || '{}');
+      return { kind: 'bespoke', ref: t.ref, at: rows[0].at, name: cu.name || '', phone: cu.phone || '', fabric: `${t.suits} × ${fa.title || ''}`, total: t.total, paid_amount: t.paid_amount, due: Math.max(0, t.total - t.paid_amount),
+        paid_now: rows.reduce((s, r) => s + r.amount, 0), payments: rows.map(r => ({ method: r.method, amount: r.amount })), cashier: rows[0].user };
+    };
+    const seen = await bspReceipt();
+    if (seen) return json({ ...seen, repeat: true });
+    if (!(await openShift(DB))) throw new Bad(409, 'Open the shift first: count the cash in the drawer, then press Open shift.');
+    const o = await DB.prepare('SELECT * FROM tailoring_orders WHERE ref = ?').bind(String(b.ref || '')).first();
+    if (!o) throw new Bad(404, 'No bespoke order with that number.');
+    if (['cancelled', 'delivered'].includes(o.status)) throw new Bad(409, `${o.ref} is ${o.status}. It takes no more payments.`);
+    const pays = (Array.isArray(b.payments) ? b.payments : []).map(x => ({ method: String(x.method), amount: Math.round(Number(String(x.amount ?? '').replace(/,/g, ''))) })).filter(x => x.amount > 0);
+    if (!pays.length) throw new Bad(400, 'Enter the amount paid.');
+    if (pays.some(x => !PAY[x.method] || !Number.isFinite(x.amount))) throw new Bad(400, 'Choose cash, card or bank transfer for each payment.');
+    if (new Set(pays.map(x => x.method)).size !== pays.length) throw new Bad(400, 'Enter each payment method once.');
+    const amount = pays.reduce((t, x) => t + x.amount, 0), due = o.total - o.paid_amount;
+    if (amount > due) throw new Bad(400, `That is more than the balance due (${money(due)}).`);
+    const label = pays.map(x => `${money(x.amount)} ${PAY[x.method].toLowerCase()}`).join(' and ');
+    // the payment rows go in only while the balance still covers them; paid_amount then moves by exactly what went in
+    const s = pays.map(x => DB.prepare(`INSERT INTO pos_bespoke_payments (order_id, ref, method, amount, uuid, user) SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT paid_amount FROM tailoring_orders WHERE id = ?) + ? <= (SELECT total FROM tailoring_orders WHERE id = ?)`)
+      .bind(o.id, o.ref, PAY[x.method], x.amount, uuid, user.username, o.id, amount, o.id));
+    s.push(DB.prepare("UPDATE tailoring_orders SET paid_amount = paid_amount + (SELECT COALESCE(SUM(amount), 0) FROM pos_bespoke_payments WHERE uuid = ?), updated_at = datetime('now') WHERE id = ?").bind(uuid, o.id),
+      DB.prepare("INSERT INTO tailoring_events (order_id, text, user, public) SELECT ?, ?, ?, 1 WHERE EXISTS (SELECT 1 FROM pos_bespoke_payments WHERE uuid = ?)").bind(o.id, `Payment received at the shop: ${money(amount)}`, user.username, uuid),
+      auditStmt(env, user, 'Took bespoke payment at the till', 'bespoke', o.ref, `${label}; balance was ${money(due)}`));
+    try { await DB.batch(s); }
+    catch (e) { if (/UNIQUE/i.test(String(e.message))) { const again = await bspReceipt(); if (again) return json({ ...again, repeat: true }); } throw e; }
+    const r = await bspReceipt();
+    if (!r) throw new Bad(409, 'The balance changed a moment ago. Reload and check what is still due.');
+    return json(r);
   }
   return null;
 }

@@ -213,5 +213,34 @@ ok(phoneKey('00971 50 123 4567') === '971501234567' && phoneKey('+971 50 123 456
 ok(phoneKey('1234') === '1234' && phoneKey('12345') !== phoneKey('1234') && phoneKey('0300 1234568') !== phoneKey('0300 1234567'), 'short numbers are never padded, and one digit apart stays apart');
 ok(phoneKey('') === '' && phoneKey(null) === '', 'no number gives no key');
 
+
+console.log('\nBespoke payments at the till');
+db.prepare("INSERT INTO accounts (uid, name, phone) VALUES ('uid-bilal', 'Bilal', '03001112223')").run();
+const accId = db.prepare("SELECT id FROM accounts WHERE uid = 'uid-bilal'").get().id;
+db.prepare(`INSERT INTO tailoring_orders (ref, account_id, request_key, status, product_id, fabric, suits, package, package_price, tailoring_total, fabric_total, total, paid_amount, measurements, customer)
+  VALUES ('BSP-261223-TEST', ?, 'k1', 'cutting', ?, '{"title":"Moses Navy","code":"MOSES-NAVY"}', 1, 'standard', 2500, 2500, 3969, 6469, 0, '{}', '{"name":"Bilal","phone":"03001112223"}')`).run(accId, id);
+const bu = uuid();
+{ const open = (await call('GET', '/pos/shift', undefined, owner)).d.shift; if (open) await call('POST', '/pos/shift/close', { counted_cash: open.expected_now }, owner); }
+r = await call('POST', '/pos/bespoke-pay', { uuid: bu, ref: 'BSP-261223-TEST', payments: [{ method: 'cash', amount: 3000 }] }, cash);
+ok(r.status === 409 && /Open the shift/.test(r.d.error), 'no bespoke payment while the shift is closed', r.d);
+r = await call('POST', '/pos/shift/open', { opening_cash: 2000 }, cash);
+r = await call('POST', '/pos/bespoke-pay', { uuid: bu, ref: 'BSP-261223-TEST', payments: [{ method: 'cash', amount: 3000 }, { method: 'card', amount: 500 }] }, cash);
+ok(r.status === 200 && r.d.paid_now === 3500 && r.d.due === 2969 && r.d.payments.length === 2, 'Cashier takes a PKR 3,500 deposit (3,000 cash + 500 card); 2,969 still due', r.d);
+r = await call('POST', '/pos/bespoke-pay', { uuid: bu, ref: 'BSP-261223-TEST', payments: [{ method: 'cash', amount: 3000 }, { method: 'card', amount: 500 }] }, cash);
+ok(r.status === 200 && r.d.repeat === true && db.prepare("SELECT paid_amount FROM tailoring_orders WHERE ref = 'BSP-261223-TEST'").get().paid_amount === 3500, 'the same payment sent again counts once', r.d);
+r = await call('POST', '/pos/bespoke-pay', { uuid: uuid(), ref: 'BSP-261223-TEST', payments: [{ method: 'cash', amount: 3000 }] }, cash);
+ok(r.status === 400 && /more than the balance/.test(r.d.error), 'more than the balance is refused', r.d);
+r = await call('GET', '/pos/shift', undefined, cash);
+ok(r.d.shift.expected_now === 5000 && r.d.shift.bespoke_cash === 3000, 'the 3,000 cash deposit counts in the drawer (2,000 + 3,000)', r.d.shift);
+r = await call('GET', '/pos/day', undefined, cash);
+ok(r.d.bespoke.length === 2 && r.d.bespoke_total === 3500, 'Today’s sales lists the bespoke payments', r.d.bespoke);
+r = await call('GET', '/pos/sales', undefined, owner);
+ok(r.d.bespoke_total === 3500 && r.d.bespoke[0].name === 'Bilal' && r.d.net === r.d.taken - r.d.refunds, 'Till dashboard: bespoke payments in what was taken, with the customer', r.d);
+const ev = db.prepare("SELECT text FROM tailoring_events WHERE order_id = (SELECT id FROM tailoring_orders WHERE ref = 'BSP-261223-TEST')").all();
+ok(ev.length === 1 && /3,500/.test(ev[0].text), 'the customer’s order history shows the payment once', ev);
+db.prepare("UPDATE tailoring_orders SET status = 'cancelled' WHERE ref = 'BSP-261223-TEST'").run();
+r = await call('POST', '/pos/bespoke-pay', { uuid: uuid(), ref: 'BSP-261223-TEST', payments: [{ method: 'cash', amount: 100 }] }, cash);
+ok(r.status === 409, 'a cancelled bespoke order takes no payment', r.d);
+
 console.log(`\n${pass} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
