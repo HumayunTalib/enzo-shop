@@ -170,13 +170,13 @@ export function sameBytes(a, b) {
 export const ROLES = {
   super: { label: 'Super Administrator', perms: ['*'] },
   system: { label: 'System Administrator', perms: ['dashboard', 'system', 'security', 'audit'] },
-  store: { label: 'Store Manager', perms: ['dashboard', 'pos', 'pos.void', 'products.delete', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit', 'accounts', 'accounts.export', 'bespoke', 'measurements'] },
+  store: { label: 'Store Manager', perms: ['dashboard', 'pos', 'pos.void', 'pos.report', 'products.delete', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'products', 'products.cost', 'inventory', 'customers', 'discounts', 'content', 'settings', 'reports', 'finance', 'enquiries', 'audit', 'accounts', 'accounts.export', 'bespoke', 'measurements'] },
   inventory: { label: 'Inventory Manager', perms: ['dashboard', 'products', 'products.delete', 'products.cost', 'inventory', 'reports'] },
   orders: { label: 'Order Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries'] },
-  finance: { label: 'Finance Manager', perms: ['dashboard', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost', 'bespoke', 'bespoke.pay'] },
+  finance: { label: 'Finance Manager', perms: ['dashboard', 'pos.report', 'finance.view', 'orders', 'orders.pay', 'orders.refund', 'finance', 'reports', 'customers', 'products.cost', 'bespoke', 'bespoke.pay'] },
   content: { label: 'Content Manager', perms: ['dashboard', 'products', 'products.delete', 'content', 'discounts', 'enquiries'] },
   // the shop counter: sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments.
-  // Voids, refunds, deleting fabrics and staff accounts stay with the owner and managers.
+  // Voids and refunds need the owner's PIN; deleting fabrics, the till dashboard and staff accounts stay with the owner and managers.
   cashier: { label: 'Cashier', perms: ['dashboard', 'pos', 'products', 'inventory', 'customers', 'bespoke', 'bespoke.pay'] },
   customer: { label: 'Customer Manager', perms: ['dashboard', 'accounts', 'accounts.manage', 'accounts.export', 'customers', 'enquiries', 'bespoke', 'membership'] },
   sales: { label: 'Sales Manager', perms: ['dashboard', 'orders', 'customers', 'enquiries', 'discounts', 'accounts', 'bespoke', 'bespoke.pay'] },

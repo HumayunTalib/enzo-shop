@@ -53,7 +53,7 @@ async function stockFigures(env, productId) {
 
 /* ---------- orders ---------- */
 // undo the stock taken by an order: each sale line back to its product (and thaan), once
-async function releaseStmts(env, orderId, user, why) {
+export async function releaseStmts(env, orderId, user, why) {
   const done = await env.DB.prepare("SELECT 1 FROM stock_moves WHERE order_id = ? AND kind = 'release' LIMIT 1").bind(orderId).first();
   if (done) return [];
   const sales = (await env.DB.prepare("SELECT m.*, p.length_m FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.order_id = ? AND m.kind = 'sale'").bind(orderId).all()).results;

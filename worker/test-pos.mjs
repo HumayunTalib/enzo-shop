@@ -51,6 +51,12 @@ ok(ayr.unit === 'metre' && ayr.max_m === 4 && ayr.cuts['4'] === 3569 && ayr.cuts
 
 console.log('\nThe till');
 const id = P('moses-navy').id, u1 = uuid();
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: id, metres: '4' }], payments: [{ method: 'cash', amount: 3969 }] }, owner);
+ok(r.status === 409 && /Open the shift/.test(r.d.error) && P('moses-navy').stock_m === 12, 'no sale until a shift is open', r.d);
+r = await call('POST', '/pos/shift/open', { opening_cash: '5,000' }, owner);
+ok(r.status === 200 && r.d.shift.open && r.d.shift.opening_cash === 5000, 'shift opened with PKR 5,000 in the drawer', r.d);
+r = await call('POST', '/pos/shift/open', { opening_cash: 0 }, owner);
+ok(r.status === 409, 'a second shift cannot open while one is open', r.d);
 r = await call('POST', '/pos/sale', { order_uuid: u1, lines: [{ product_id: id, metres: '4.5' }, { product_id: P('ayrish-navy').id, metres: '.78' }], payments: [{ method: 'cash', amount: 3000 }, { method: 'card', amount: 2161 }], name: 'Ali' }, owner);
 ok(r.status === 200 && r.d.ref.startsWith('POS-') && r.d.total === 4465 + 696 && r.d.payments.length === 2, 'sold 4.5 m and .78 m, paid cash and card', r.d);
 ok(P('moses-navy').stock_m === 7.5 && P('ayrish-navy').stock_m === 3.22, 'stock: 12 → 7.5 m and 4 → 3.22 m', [P('moses-navy').stock_m, P('ayrish-navy').stock_m]);
@@ -107,7 +113,68 @@ ok(r.status === 403, 'the Cashier cannot open staff accounts', r.d);
 r = await call('POST', '/stock-unit', { cuts: [4] }, cash);
 ok(r.status === 403, 'the Cashier cannot change how stock is counted', r.d);
 r = await call('GET', '/pos/day', undefined, cash);
-ok(r.status === 200 && r.d.can_void === false, 'the Cashier sees the day but cannot void', r.d);
+ok(r.status === 200 && r.d.can_void === true && r.d.needs_pin === true && r.d.can_report === false, 'the Cashier sees the day; a void needs the owner PIN', r.d);
+
+
+console.log('\nThe owner PIN, voids and refunds');
+db.prepare('UPDATE products SET stock_m = 20 WHERE id = ?').run(id);
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: id, metres: '4' }, { product_id: id, metres: '6' }], payments: [{ method: 'cash', amount: 9923 }], phone: '0300 1234567', name: 'Ali' }, cash);
+const sold = r.d;
+ok(r.status === 200 && P('moses-navy').stock_m === 10 && db.prepare("SELECT spent FROM customers WHERE phone = '923001234567'").get()?.spent === 9923, 'the Cashier sells 4 m + 6 m; the customer is kept under one phone key', [r.d, db.prepare('SELECT * FROM customers').all()]);
+r = await call('POST', '/pos/void', { ref: sold.ref, reason: 'wrong shade' }, cash);
+ok(r.status === 403 && /no PIN is set/.test(r.d.error), 'no PIN set yet: the Cashier cannot void', r.d);
+r = await call('POST', '/pos/pin', { pin: '2580' }, cash);
+ok(r.status === 403, 'the Cashier cannot set the PIN', r.d);
+r = await call('POST', '/pos/pin', { pin: '1111' }, owner);
+ok(r.status === 400, 'an easy PIN (1111) is refused', r.d);
+r = await call('POST', '/pos/pin', { pin: '2580' }, owner);
+ok(r.status === 200 && !JSON.stringify(db.prepare('SELECT * FROM pos_config').all()).includes('2580'), 'the owner sets a PIN; only its hash is stored', r.d);
+r = await call('POST', '/pos/refund', { ref: sold.ref, items: [sold.lines[0].id], method: 'cash', reason: 'stain', pin: '0000' }, cash);
+ok(r.status === 403 && P('moses-navy').stock_m === 10, 'a wrong PIN is refused and nothing changes', r.d);
+r = await call('POST', '/pos/refund', { ref: sold.ref, items: [sold.lines[0].id], method: 'cash', reason: 'customer changed mind', pin: '2580' }, cash);
+ok(r.status === 200 && r.d.refunded === 3969 && r.d.status !== 'refunded' && P('moses-navy').stock_m === 14 && r.d.lines[0].refunded === 1, 'with the PIN: the 4 m cut refunded in cash and back on sale', r.d);
+r = await call('POST', '/pos/refund', { ref: sold.ref, items: [sold.lines[0].id], method: 'cash', reason: 'again', pin: '2580' }, cash);
+ok(r.status === 409 && P('moses-navy').stock_m === 14, 'the same cut cannot be refunded twice', r.d);
+r = await call('POST', '/pos/void', { ref: sold.ref, reason: 'mistake', pin: '2580' }, cash);
+ok(r.status === 409, 'a sale with a refund cannot be voided; refund the rest instead', r.d);
+r = await call('POST', '/pos/refund', { ref: sold.ref, items: [sold.lines[1].id], method: 'card', reason: 'damaged roll', restock: false }, owner);
+ok(r.status === 200 && r.d.status === 'refunded' && P('moses-navy').stock_m === 14, 'the owner needs no PIN; the 6 m kept off sale; sale now refunded in full', r.d);
+
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: id, metres: '5' }], payments: [{ method: 'cash', amount: 2000 }, { method: 'bank', amount: 2961 }] }, cash);
+const v = r.d;
+r = await call('POST', '/pos/void', { ref: v.ref, reason: 'rang up the wrong fabric', pin: '2580' }, cash);
+ok(r.status === 200 && r.d.status === 'cancelled' && r.d.refunds.length === 2 && P('moses-navy').stock_m === 14, 'void: both payments paid back and the 5 m back on sale', [r.d, P('moses-navy').stock_m]);
+r = await call('POST', '/pos/void', { ref: v.ref, reason: 'again', pin: '2580' }, cash);
+ok(r.status === 409, 'a voided sale cannot be voided again', r.d);
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: id, metres: '4' }], payments: [{ method: 'cash', amount: 3969 }] }, cash);
+const g = r.d.ref;
+let tries = 0; for (let i = 0; i < 6; i++) { r = await call('POST', '/pos/void', { ref: g, reason: 'guess', pin: '99' + String(10 + i) }, cash); tries++; }
+ok(r.status === 429, 'after 5 wrong PINs the till waits 15 minutes', r.d);
+
+console.log('\nClosing the shift');
+r = await call('GET', '/pos/shift', undefined, cash);
+const exp = r.d.shift.expected_now;
+const want = 5000 + db.prepare("SELECT COALESCE(SUM(CASE kind WHEN 'payment' THEN amount ELSE -amount END),0) AS n FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.channel = 'pos' AND p.method = 'Cash'").get().n;
+ok(r.status === 200 && exp === want, 'expected cash = opening cash + cash taken − cash paid back', [exp, want]);
+r = await call('POST', '/pos/shift/close', { counted_cash: exp - 500 }, cash);
+ok(r.status === 400 && /short/.test(r.d.error), 'PKR 500 short needs a note', r.d);
+r = await call('POST', '/pos/shift/close', { counted_cash: exp - 500, note: 'gave change from my own wallet' }, cash);
+ok(r.status === 200 && r.d.shift.difference === -500 && db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE title LIKE 'Till drawer short%'").get().n === 1, 'shift closed PKR 500 short, and the owner is notified', r.d);
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: id, metres: '4' }], payments: [{ method: 'cash', amount: 3969 }] }, cash);
+ok(r.status === 409, 'no sales after the shift closes', r.d);
+
+console.log('\nTill dashboard');
+r = await call('GET', '/pos/sales', undefined, cash);
+ok(r.status === 403, 'the Cashier cannot open the dashboard', r.d);
+r = await call('GET', '/pos/sales', undefined, owner);
+ok(r.status === 200 && r.d.voided === 1 && r.d.refunds > 0 && r.d.net === r.d.taken - r.d.refunds && r.d.by_cut.some(c => c.m === 4.5), 'today: sales, voids, refunds, net, and metres by cut length', r.d);
+r = await call('GET', '/pos/sales?cut=6', undefined, owner);
+ok(r.status === 200 && r.d.rows.length >= 1 && r.d.rows.every(x => /6 m/.test(x.items)), 'filter: sales with a 6 m cut', r.d.rows);
+r = await call('GET', '/pos/sales?method=bank', undefined, owner);
+ok(r.status === 200 && r.d.rows.length >= 1 && r.d.rows.every(x => /Bank|Split/.test(x.payment_method)), 'filter: paid by bank transfer', r.d.rows);
+const c = await worker.fetch(new Request('https://shop.enzolhr.com/secure-admin-portal/api/pos/sales?format=csv', { headers: { cookie: owner } }), env);
+const body = await c.text();
+ok(c.status === 200 && /text\/csv/.test(c.headers.get('content-type') || '') && body.split('\n')[0].includes('ref'), 'CSV export', body.slice(0, 200));
 
 console.log(`\n${pass} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

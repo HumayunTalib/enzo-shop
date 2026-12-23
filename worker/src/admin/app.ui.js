@@ -274,7 +274,7 @@
 
   var NAV = [
     ['Overview', [['', 'Dashboard', 'home', 'dashboard'], ['analytics', 'Analytics', 'chart', 'reports'], ['visitors', 'Visitors', 'users', 'visitors|site.analytics'], ['notifications', 'Notifications', 'bell', null, 'n-notes']]],
-    ['Sales', [['pos', 'Till', 'wallet', 'pos'], ['pos-day', 'Today’s sales', 'list', 'pos'], ['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
+    ['Sales', [['pos', 'Till', 'wallet', 'pos'], ['pos-day', 'Today’s sales', 'list', 'pos'], ['pos-admin', 'Till dashboard', 'chart', 'pos.report'], ['orders', 'Orders', 'bag', 'orders', 'n-orders'], ['customers', 'Customers', 'users', 'customers'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'wallet', 'finance']]],
     ['Catalogue', [['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Inventory', 'layers', 'inventory'], ['cuts', 'Metre stock & cuts', 'layers', 'inventory'], ['discounts', 'Discount codes', 'percent', 'discounts']]],
     ['Storefront', [['content', 'Homepage & content', 'layout', 'content'], ['delivery', 'Delivery & payment', 'truck', 'settings']]],
     ['Website', [['website', 'enzolhr.com content', 'layout', 'site.content|site.publish']]],
@@ -876,7 +876,7 @@
       view.innerHTML = head('Staff & roles', 'Give each person their own sign-in, so every change is logged with their name. The role decides what they can open.') +
         '<div class="split"><div class="card flush">' + '<div class="tbl"><table><thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody><tr><td><b>Owner</b><span class="sub">Leave username empty to sign in</span></td><td>Super Administrator</td><td><span class="tag blue">Active</span></td><td>—</td><td></td></tr>' + d.users.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.username) + '</span></td><td>' + esc(d.roles[u.role]) + '</td><td>' + (u.active ? '<span class="tag blue">Active</span>' : '<span class="tag plain">Deactivated</span>') + '</td><td class="nowrap">' + when(u.last_login_at) + '</td><td><button type="button" class="ghost small" data-u="' + u.id + '">Edit</button></td></tr>'; }).join('') + '</tbody></table></div></div>' +
         '<form class="card" id="uf" autocomplete="off"><h3>Add a staff member</h3>' + field('Full name', 'name', '', 'required maxlength="80" placeholder="e.g. Ali Raza"') + field('Username', 'username', '', 'required pattern="[a-zA-Z0-9._-]{3,40}" title="3 to 40 letters, numbers, dots or dashes" maxlength="40" autocomplete="off" placeholder="e.g. ali.raza"', 'What they type to sign in. Letters, numbers, dots or dashes.') + select('Role', 'role', roles, 'orders', '', 'See what each role can do below.') + field('Password', 'password', '', 'type="password" required minlength="10" autocomplete="new-password"', 'At least 10 characters. Tell them in person, not in a group chat.') + '<p class="err" role="alert"></p><button>Create account</button></form></div>' +
-        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Cashier</dt><dd>Sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments. Cannot delete fabrics, void or refund, or manage staff.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
+        '<div class="card"><h3>What each role can do</h3><dl class="kv"><dt>Super Administrator</dt><dd>Everything, including staff accounts.</dd><dt>Store Manager</dt><dd>Everything except staff accounts.</dd><dt>Inventory Manager</dt><dd>Products, stock, thaans, cost prices, analytics.</dd><dt>Cashier</dt><dd>Sells at the till, adds and edits fabrics, changes stock, takes bespoke orders and payments. Opens and closes the shift. Voids and refunds need the owner’s PIN. Cannot delete fabrics, see the till dashboard or manage staff.</dd><dt>Order Manager</dt><dd>Orders, customers, enquiries. Cannot record payments.</dd><dt>Finance Manager</dt><dd>Payments, refunds, expenses, finance, analytics.</dd><dt>Content Manager</dt><dd>Products, photos, homepage, discount codes, enquiries.</dd><dt>Website Administrator</dt><dd>enzolhr.com: visitors without IP addresses, analytics, and the website editor once it is added.</dd><dt>Website Editor</dt><dd>enzolhr.com: drafts in the website editor once it is added. Cannot publish.</dd><dt>Analyst</dt><dd>Analytics, and visitors on both sites without IP addresses.</dd></dl></div>';
       bind($('#uf'), function (v) { return api('/users', { method: 'POST', body: v }); }, function () { toast('Account created. They can sign in now.', 'ok'); route(); });
       $$('[data-u]').forEach(function (b) {
         var u = d.users.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0];
@@ -1036,13 +1036,13 @@
   }
   pages.pos = function (arg, qs) {
     clearInterval(posTimer);
-    var cart = [], D = null, find = '';
-    function load() { return api('/pos/stock').then(function (d) { D = d; }); }
+    var cart = [], D = null, SH = null, find = '';
+    function load() { return Promise.all([api('/pos/stock'), api('/pos/shift')]).then(function (x) { D = x[0]; SH = x[1].shift; }); }
     function draw() {
       if (!D.metre_mode) { view.innerHTML = head('Till', 'Sales at the shop counter.') + '<div class="card">' + empty('Stock is still counted in pieces', 'The till sells by the metre. Count stock in metres first.', 'layers', can('inventory') ? '<a class="btn blue small" href="#/cuts">Metre stock & cuts</a>' : '') + '</div>'; return; }
       var list = D.shades.filter(function (s) { return !find || (s.title + ' ' + s.code + ' ' + s.colour).toLowerCase().indexOf(find) > -1; });
       var total = cart.reduce(function (t, l) { return t + l.price; }, 0), waiting = posQueue().length;
-      view.innerHTML = head('Till', 'Tap a cut to add it. Stock is shared with the website and refreshes every 10 seconds.', '<div class="actions"><a class="btn ghost small" href="#/pos-day">Today’s sales</a></div>') +
+      view.innerHTML = head('Till', 'Tap a cut to add it. Stock is shared with the website and refreshes every 10 seconds.', '<div class="actions"><a class="btn ghost small" href="#/pos-day">Today’s sales</a></div>') + shiftBar() +
         (waiting ? '<p class="note">' + waiting + (waiting === 1 ? ' sale is' : ' sales are') + ' kept on this device and will be sent when the connection is back.</p>' : '') +
         '<div class="grid2 till"><div><input class="search" id="tq" value="' + esc(find) + '" placeholder="Fabric, shade or SKU" aria-label="Find a fabric"><div class="till-grid">' +
         list.map(function (s) {
@@ -1054,7 +1054,7 @@
         '<form class="card till-cart" id="sale"><h3>This sale</h3>' + (cart.length ? '<ul class="list">' + cart.map(function (l, i) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.m) + '</span><b>' + money(l.price) + '</b><button type="button" class="ghost small" data-rm="' + i + '" aria-label="Remove ' + esc(l.title) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted">No cuts yet.</p>') +
         '<p class="big-n">' + money(total) + '</p><div class="row2">' + field('Customer name', 'name', '', 'maxlength="80" placeholder="Walk-in customer"') + field('Phone', 'phone', '', 'inputmode="tel" maxlength="20" placeholder="Optional"') + '</div>' +
         '<div class="row3">' + field('Cash, PKR', 'cash', total || '', 'inputmode="numeric"') + field('Card, PKR', 'card', '', 'inputmode="numeric"') + field('Bank transfer, PKR', 'bank', '', 'inputmode="numeric"') + '</div>' +
-        field('Note', 'note', '', 'maxlength="300" placeholder="Optional, e.g. for bespoke order"') + '<p class="err" role="alert"></p><button class="blue"' + (cart.length ? '' : ' disabled') + '>Complete sale</button></form></div>';
+        field('Note', 'note', '', 'maxlength="300" placeholder="Optional, e.g. for bespoke order"') + '<p class="err" role="alert"></p><button class="blue"' + (cart.length && SH ? '' : ' disabled') + '>Complete sale</button>' + (SH ? '' : '<p class="muted small">Open the shift to take sales.</p>') + '</form></div>';
       $('#tq').oninput = function () { find = this.value.toLowerCase(); var p = this.selectionStart; draw(); var t = $('#tq'); t.focus(); t.setSelectionRange(p, p); };
       $$('[data-cut]').forEach(function (b) { b.onclick = function () { addLine(Number(b.getAttribute('data-cut')), Number(b.getAttribute('data-m'))); }; });
       $$('[data-other]').forEach(function (f) { f.onsubmit = function (e) { e.preventDefault(); var m = parseM(f.elements.m.value); if (!(m > 0)) return toast('Enter metres as a number, e.g. 3.78 or .78.'); addLine(Number(f.getAttribute('data-other')), m); }; });
@@ -1073,6 +1073,21 @@
             if (/network|fetch|offline/i.test(x.message) || !navigator.onLine) { posQueue(posQueue().concat(sale)); cart = []; draw(); toast('No connection. The sale is kept on this device and will be sent when the connection is back. Stock is checked again then.'); return; }
             err.textContent = x.message; load().then(draw);
           });
+      };
+      bindShift();
+    }
+    function shiftBar() {
+      if (!SH) return '<form class="card shift-bar" id="shopen"><div><b>The shift is closed</b><p class="muted small">Count the cash in the drawer before the first sale.</p></div>' + field('Cash in the drawer, PKR', 'opening_cash', '', 'inputmode="numeric" required placeholder="e.g. 5000"') + '<p class="err" role="alert"></p><button class="blue">Open shift</button></form>';
+      return '<div class="card shift-bar"><div><b>Shift open</b><p class="muted small">Since ' + esc(when(SH.opened_at)) + ' by ' + esc(SH.opened_by) + ' · ' + money(SH.opening_cash) + ' at the start</p></div><div><span class="muted small">Cash that should be in the drawer</span><p class="big-n">' + money(SH.expected_now) + '</p></div><button type="button" class="ghost" id="shclose">Close shift</button></div>';
+    }
+    function bindShift() {
+      bind($('#shopen'), function (v) { return api('/pos/shift/open', { method: 'POST', body: v }); }, function () { toast('Shift open. You can take sales.', 'ok'); load().then(draw); });
+      var c = $('#shclose'); if (!c) return;
+      c.onclick = function () {
+        act('Close the shift', '<p class="muted">Count the cash in the drawer. It should hold ' + money(SH.expected_now) + ': ' + money(SH.opening_cash) + ' at the start, plus ' + money(SH.cash_in) + ' cash taken, less ' + money(SH.cash_out) + ' cash paid back.</p>' +
+          field('Cash counted, PKR', 'counted_cash', '', 'inputmode="numeric" required') + area('Note', 'note', '', 'maxlength="300" rows="2" placeholder="Needed if the drawer is over or short"'), 'Close shift',
+          function (v) { return api('/pos/shift/close', { method: 'POST', body: v }).then(function (r) { var d = r.shift.difference; toast(d ? 'Shift closed, ' + money(Math.abs(d)) + (d > 0 ? ' over.' : ' short. The owner has been told.') : 'Shift closed. The drawer matches.', d ? '' : 'ok'); }); })
+          .then(function (v) { if (v) load().then(draw); });
       };
     }
     function addLine(id, m) {
@@ -1093,11 +1108,82 @@
       view.innerHTML = head('Sales on ' + date(d.day), 'Till and website orders for the day, Pakistan time.', '<div class="actions"><a class="btn ghost small" href="#/pos">Back to the till</a></div>') +
         '<form class="tools" id="dayf"><input type="date" name="day" value="' + esc(d.day) + '" aria-label="Day"><button class="ghost">Show</button></form>' +
         '<div class="kpis">' + kpi('Till sales', money(d.till_total), { hero: 1, sub: n0(d.till_count) + (d.till_count === 1 ? ' sale' : ' sales') }) + Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
-        '<div class="card flush">' + (d.sales.length ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Where</th><th>What</th><th>Paid by</th><th class="num">Total</th></tr></thead><tbody>' + d.sales.map(function (s) {
-          return '<tr><td class="nowrap">' + esc(when(s.created_at)) + '</td><td>' + (s.channel === 'pos' ? '<button type="button" class="ghost small" data-rc="' + esc(s.ref) + '">' + esc(s.ref) + '</button>' : '<a href="#/orders?q=' + encodeURIComponent(s.ref) + '">' + esc(s.ref) + '</a>') + '</td><td>' + (s.channel === 'pos' ? 'Till' : 'Website') + '</td><td>' + esc(s.items || '') + '</td><td>' + esc(s.payment_method || '—') + '</td><td class="num">' + money(s.total) + '</td></tr>';
+        '<div class="card flush">' + (d.sales.length ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Where</th><th>What</th><th>Paid by</th><th class="num">Total</th><th><span class="sr">Actions</span></th></tr></thead><tbody>' + d.sales.map(function (s) {
+          return '<tr><td class="nowrap">' + esc(when(s.created_at)) + '</td><td>' + (s.channel === 'pos' ? '<button type="button" class="ghost small" data-rc="' + esc(s.ref) + '">' + esc(s.ref) + '</button>' : '<a href="#/orders?q=' + encodeURIComponent(s.ref) + '">' + esc(s.ref) + '</a>') + '</td><td>' + (s.channel === 'pos' ? 'Till' : 'Website') + '</td><td>' + esc(s.items || '') + (s.status === 'cancelled' ? ' <span class="tag plain">Voided</span>' : s.status === 'refunded' ? ' <span class="tag plain">Refunded</span>' : '') + '</td><td>' + esc(s.payment_method || '—') + '</td><td class="num">' + money(s.total) + '</td><td class="nowrap">' +
+            (s.channel === 'pos' && d.can_void && s.status !== 'cancelled' && s.status !== 'refunded' ? '<button type="button" class="ghost small" data-refund="' + esc(s.ref) + '">Refund</button> <button type="button" class="ghost small" data-void="' + esc(s.ref) + '">Void</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : empty('No sales on this day', 'Till and website sales appear here.', 'bag')) + '</div>';
       $('#dayf').onsubmit = function (e) { e.preventDefault(); location.hash = '#/pos-day?day=' + encodeURIComponent(this.day.value); };
       $$('[data-rc]').forEach(function (b) { b.onclick = function () { api('/pos/receipt/' + b.getAttribute('data-rc')).then(showReceipt).catch(fail); }; });
+      $$('[data-void]').forEach(function (b) { b.onclick = function () { voidSale(b.getAttribute('data-void'), d.needs_pin); }; });
+      $$('[data-refund]').forEach(function (b) { b.onclick = function () { refundSale(b.getAttribute('data-refund'), d.needs_pin); }; });
+    });
+  };
+  var pinField = function (needs) { return needs ? field('Owner’s PIN', 'pin', '', 'type="password" inputmode="numeric" autocomplete="off" required maxlength="8"', 'The owner or a manager types it. Voids and refunds need their approval.') : ''; };
+  function voidSale(ref, needs) {
+    api('/pos/receipt/' + ref).then(function (r) {
+      act('Void ' + esc(r.ref) + '?', '<p class="muted">Every payment (' + r.payments.map(function (p) { return esc(p.method) + ' ' + money(p.amount); }).join(', ') + ') is paid back, and every cut goes back on sale. This cannot be undone.</p>' +
+        field('Reason', 'reason', '', 'required maxlength="300" placeholder="e.g. rang up the wrong fabric"') + pinField(needs), 'Void sale',
+        function (v) { return api('/pos/void', { method: 'POST', body: { ref: r.ref, reason: v.reason, pin: v.pin } }); }, 'danger')
+        .then(function (v) { if (v) { toast(r.ref + ' voided. Pay back ' + money(r.total) + ' as it was paid.', 'ok'); route(); } });
+    }).catch(fail);
+  }
+  function refundSale(ref, needs) {
+    api('/pos/receipt/' + ref).then(function (r) {
+      var open = r.lines.filter(function (l) { return !l.refunded; });
+      if (!open.length) return toast('Every cut on this sale was refunded already.');
+      act('Refund cuts from ' + esc(r.ref), '<fieldset><legend>Cuts to refund</legend>' + open.map(function (l) { return '<label class="check"><input type="checkbox" name="i' + l.id + '"> ' + esc(l.title) + ' · ' + mtr(l.qty) + ' · ' + money(l.line_total) + '</label>'; }).join('') + '</fieldset>' +
+        select('Pay back by', 'method', [['cash', 'Cash'], ['card', 'Card'], ['bank', 'Bank transfer']], 'cash') + field('Reason', 'reason', '', 'required maxlength="300" placeholder="e.g. customer changed their mind"') +
+        '<label class="check"><input type="checkbox" name="restock" checked> Put the cuts back on sale (untick if damaged)</label>' + pinField(needs), 'Refund',
+        function (v) { var items = open.filter(function (l) { return v['i' + l.id]; }).map(function (l) { return l.id; }); if (!items.length) return Promise.reject(new Error('Tick the cuts to refund.')); return api('/pos/refund', { method: 'POST', body: { ref: r.ref, items: items, method: v.method, reason: v.reason, restock: v.restock, pin: v.pin } }); }, 'danger')
+        .then(function (v) { if (v) { toast('Refund saved on ' + r.ref + '.', 'ok'); route(); } });
+    }).catch(fail);
+  }
+
+  /* ================= TILL DASHBOARD (owner and managers) =================
+     Till sales between two days, filtered by cut length and payment method, with voids and refunds, shifts and the
+     drawer counts, the bespoke orders waiting at each stage, a CSV export and a print view (Save as PDF). */
+  var BSTAGE = [['Measured', ['received', 'verifying', 'allocated']], ['Cutting', ['cutting']], ['Fitting', ['stitching', 'qc']], ['Ready', ['ready']], ['Collected', ['dispatched']]];
+  function printReport(html) {
+    var w = window.open('', '_blank', 'width=900,height=700'); if (!w) return toast('Allow pop-ups for this page to print.');
+    w.document.write('<!doctype html><title>ENZO till report</title><style>body{font:12px/1.4 system-ui,Arial,sans-serif;margin:16mm}h1{font-size:18px}table{width:100%;border-collapse:collapse;margin:8px 0 16px}th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left}td.r,th.r{text-align:right}</style>' + html);
+    w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
+  }
+  pages['pos-admin'] = function (arg, qs) {
+    clearInterval(posTimer);
+    var p = new URLSearchParams(); ['from', 'to', 'cut', 'method'].forEach(function (k) { if (qs.get(k)) p.set(k, qs.get(k)); });
+    return Promise.all([api('/pos/sales?' + p), api('/pos/shift'), can('bespoke') ? api('/bespoke?status=open').catch(function () { return { rows: [] }; }) : Promise.resolve({ rows: [] }), api('/pos/pin'), api('/pos/stock')]).then(function (x) {
+      var d = x[0], sh = x[1], bs = x[2].rows || [], pin = x[3], cuts = x[4].cuts || [];
+      var rowsHtml = d.rows.map(function (r) {
+        return '<tr><td class="nowrap">' + esc(when(r.created_at)) + '</td><td><button type="button" class="ghost small" data-rc="' + esc(r.ref) + '">' + esc(r.ref) + '</button></td><td>' + esc(r.name) + '</td><td>' + esc(r.items || '') + '</td><td>' + esc(r.payment_method || '') + '</td><td>' + esc(r.cashier || '') + '</td><td>' +
+          (r.status === 'voided' ? '<span class="tag plain">Voided</span>' : r.refunded ? '<span class="tag warn">' + (r.status === 'refunded' ? 'Refunded' : 'Part refunded') + ' ' + money(r.refunded) + '</span>' : '') + '</td><td class="num"' + dv(r.total) + '>' + money(r.total) + '</td></tr>';
+      }).join('');
+      var cutHtml = d.by_cut.map(function (c) { return '<tr><td>' + mtr(c.m) + '</td><td class="num">' + n0(c.cuts) + '</td><td class="num">' + mtr(c.metres) + '</td><td class="num">' + money(c.total) + '</td></tr>'; }).join('');
+      var bsHtml = BSTAGE.map(function (st) { var list = bs.filter(function (o) { return st[1].indexOf(o.status) > -1; }); return '<div class="card"><div class="card-h"><b>' + st[0] + '</b><span class="tag plain">' + list.length + '</span></div>' + (list.length ? '<ul class="list">' + list.slice(0, 8).map(function (o) { var due = (o.total || 0) - (o.paid_amount || 0); return '<li><a href="#/bespoke/' + esc(o.ref) + '">' + esc(o.ref) + '</a><span>' + esc((o.customer && o.customer.name) || '') + '</span><b>' + (due > 0 ? money(due) + ' due' : 'Paid') + '</b></li>'; }).join('') + '</ul>' : '<p class="muted small">None</p>') + '</div>'; }).join('');
+      var shHtml = (sh.shift ? [sh.shift] : []).concat(sh.recent).slice(0, 10).map(function (s) {
+        return '<tr><td class="nowrap">' + esc(when(s.opened_at)) + '</td><td>' + esc(s.opened_by) + '</td><td class="nowrap">' + (s.closed_at ? esc(when(s.closed_at)) + ' by ' + esc(s.closed_by) : '<span class="tag good">Open</span>') + '</td><td class="num">' + money(s.expected_now) + '</td><td class="num">' + (s.closed_at ? money(s.counted_cash) : '—') + '</td><td class="num">' +
+          (s.difference == null ? '' : s.difference === 0 ? 'Matches' : '<span class="tag ' + (s.difference < 0 ? 'bad' : 'warn') + '">' + money(Math.abs(s.difference)) + (s.difference < 0 ? ' short' : ' over') + '</span>') + '</td><td>' + esc(s.note || '') + '</td></tr>';
+      }).join('');
+      var range = d.from === d.to ? date(d.from) : date(d.from) + ' to ' + date(d.to);
+      view.innerHTML = head('Till dashboard', 'Till sales for ' + range + ', Pakistan time.', '<div class="actions">' + dl(BASE + '/pos/sales?' + p + (p.toString() ? '&' : '') + 'format=csv', 'Export CSV') + '<button type="button" class="ghost small" id="pdf">Print or save as PDF</button></div>') +
+        '<form class="tools" id="tdf"><label>From <input type="date" name="from" value="' + esc(d.from) + '"></label><label>To <input type="date" name="to" value="' + esc(d.to) + '"></label>' +
+        '<select name="cut" aria-label="Cut length"><option value="">Any cut length</option>' + cuts.map(function (c) { return '<option value="' + c + '"' + (d.cut === c ? ' selected' : '') + '>' + mtr(c) + ' cuts</option>'; }).join('') + '</select>' +
+        '<select name="method" aria-label="Payment method"><option value="">Any payment</option>' + [['cash', 'Cash'], ['card', 'Card'], ['bank', 'Bank transfer']].map(function (m) { return '<option value="' + m[0] + '"' + (d.method === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select><button class="ghost">Show</button></form>' +
+        '<div class="kpis">' + kpi('Net takings', money(d.net), { hero: 1, sub: n0(d.count) + (d.count === 1 ? ' sale' : ' sales') + (d.voided ? ', ' + n0(d.voided) + ' voided' : '') }) + kpi('Taken', money(d.taken)) + kpi('Paid back', money(d.refunds)) +
+          Object.keys(d.by_method).map(function (k) { return kpi(esc(k), money(d.by_method[k])); }).join('') + '</div>' +
+        '<div class="grid2"><div class="card flush"><h3>By cut length</h3>' + (cutHtml ? '<div class="tbl"><table><thead><tr><th>Cut</th><th class="num">Cuts sold</th><th class="num">Metres</th><th class="num">Sales</th></tr></thead><tbody>' + cutHtml + '</tbody></table></div>' : empty('No cuts sold', '', 'layers')) + '</div>' +
+        '<div class="card flush"><h3>Shifts and drawer counts</h3>' + (shHtml ? '<div class="tbl"><table><thead><tr><th>Opened</th><th>By</th><th>Closed</th><th class="num">Expected</th><th class="num">Counted</th><th class="num">Difference</th><th>Note</th></tr></thead><tbody>' + shHtml + '</tbody></table></div>' : empty('No shifts yet', 'Shifts open and close on the Till page.', 'wallet')) + '</div></div>' +
+        '<div class="card flush"><h3>Sales</h3>' + (rowsHtml ? '<div class="tbl"><table><thead><tr><th>Time</th><th>Sale</th><th>Customer</th><th>Cuts</th><th>Paid by</th><th>Cashier</th><th></th>' + sth('Total', 'n', 'num') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' : empty('No till sales', 'Change the days or filters above.', 'bag')) + '</div>' +
+        (can('bespoke') ? section('Bespoke orders waiting') + '<div class="bsq">' + bsHtml + '</div>' : '') +
+        (pin.can_set ? '<form class="card" id="pinf"><h3>Owner’s PIN for voids and refunds</h3><p class="muted small">' + (pin.set ? 'A PIN is set. Cashiers need it to void or refund a sale. You can change it here.' : 'No PIN is set yet, so cashiers cannot void or refund a sale. Managers and you never need it.') + '</p><div class="row2">' + field('New PIN, 4 to 8 digits', 'pin', '', 'type="password" inputmode="numeric" autocomplete="new-password" required maxlength="8" pattern="[0-9]{4,8}"') + '</div><p class="err" role="alert"></p><button>' + (pin.set ? 'Change PIN' : 'Set PIN') + '</button></form>' : '');
+      $('#tdf').onsubmit = function (e) { e.preventDefault(); var v = formData(this), q = new URLSearchParams(); Object.keys(v).forEach(function (k) { if (v[k]) q.set(k, v[k]); }); location.hash = '#/pos-admin' + (q.toString() ? '?' + q : ''); };
+      $$('[data-rc]').forEach(function (b) { b.onclick = function () { api('/pos/receipt/' + b.getAttribute('data-rc')).then(showReceipt).catch(fail); }; });
+      bind($('#pinf'), function (v) { return api('/pos/pin', { method: 'POST', body: v }); }, function () { toast('PIN saved.', 'ok'); route(); });
+      $('#pdf').onclick = function () {
+        printReport('<h1>ENZO till report: ' + esc(range) + '</h1><p>Net ' + money(d.net) + ' · taken ' + money(d.taken) + ' · paid back ' + money(d.refunds) + ' · ' + n0(d.count) + ' sales' + (d.voided ? ', ' + n0(d.voided) + ' voided' : '') + '</p>' +
+          '<table><tr><th>Payment</th><th class="r">Net</th></tr>' + Object.keys(d.by_method).map(function (k) { return '<tr><td>' + esc(k) + '</td><td class="r">' + money(d.by_method[k]) + '</td></tr>'; }).join('') + '</table>' +
+          '<table><tr><th>Cut</th><th class="r">Cuts</th><th class="r">Metres</th><th class="r">Sales</th></tr>' + d.by_cut.map(function (c) { return '<tr><td>' + mtr(c.m) + '</td><td class="r">' + c.cuts + '</td><td class="r">' + mtr(c.metres) + '</td><td class="r">' + money(c.total) + '</td></tr>'; }).join('') + '</table>' +
+          '<table><tr><th>Time</th><th>Sale</th><th>Customer</th><th>Cuts</th><th>Paid by</th><th>Status</th><th class="r">Total</th></tr>' + d.rows.map(function (r) { return '<tr><td>' + esc(when(r.created_at)) + '</td><td>' + esc(r.ref) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.items || '') + '</td><td>' + esc(r.payment_method || '') + '</td><td>' + (r.status === 'voided' ? 'Voided' : r.refunded ? 'Refunded ' + money(r.refunded) : '') + '</td><td class="r">' + money(r.total) + '</td></tr>'; }).join('') + '</table>');
+      };
     });
   };
   /* Metre stock & cuts: count every shade in metres (one time), and choose the cut lengths sold online and at the till */
@@ -1139,7 +1225,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { pos: 'Till', 'pos-day': 'Today’s sales', cuts: 'Metre stock & cuts', '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', website: 'Website content', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { pos: 'Till', 'pos-day': 'Today’s sales', 'pos-admin': 'Till dashboard', cuts: 'Metre stock & cuts', '': 'Dashboard', analytics: 'Analytics', visitors: 'Visitors', website: 'Website content', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Inventory', discounts: 'Discount codes', content: 'Homepage & content', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   function route() {
     if (!ME) return;
     var h = location.hash.replace(/^#\/?/, ''), parts = h.split('?'), seg = parts[0].split('/'), qs = new URLSearchParams(parts[1] || '');

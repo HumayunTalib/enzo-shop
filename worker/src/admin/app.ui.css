@@ -388,3 +388,13 @@ a.hrow:hover span:first-child { text-decoration: underline; }
 .till-cart .list li { display: flex; gap: 8px; align-items: center; }
 .till-cart .list li span { flex: 1; }
 .big-n { font-size: 32px; font-weight: 700; margin: 12px 0; }
+
+/* till: shift bar, dashboard bespoke queue */
+.shift-bar{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between;margin-bottom:14px}
+.shift-bar label{min-width:200px;margin:0}
+.shift-bar .big-n{margin:0}
+.bsq{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.bsq .list li{display:grid;grid-template-columns:auto 1fr;gap:2px 8px}
+.bsq .list li b{grid-column:1/-1;font-weight:500}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tag.bad { background: #FDE8E8; color: #9B1C1C; }

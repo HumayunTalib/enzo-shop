@@ -4,7 +4,9 @@
    Every sale carries a one-time number from the till (order_uuid). Sending the same sale twice, for example after a
    dropped connection, returns the first sale and takes no stock again.
    Stock must be counted in metres (admin > Inventory > Count stock in metres) before the till sells. */
-import { Bad, json, text, longText, body, money, getSettings, catalogue, metreMode, cutsOf, metrePrice, pieceLen, metresIn, metreSaleStmts, auditStmt, notifyStmt, stockAlerts, need, can, pkDay, imgUrls } from './lib.js';
+import { Bad, json, text, longText, body, money, phoneKey, csv, tooMany, hashPassword, sameBytes, getSettings, catalogue, metreMode, cutsOf, metrePrice, pieceLen, metresIn, metreSaleStmts, auditStmt, notifyStmt, stockAlerts, need, can, pkDay, imgUrls } from './lib.js';
+
+import { releaseStmts } from './admin.js';
 
 export const PAY = { cash: 'Cash', card: 'Card', bank: 'Bank transfer' };
 
@@ -17,6 +19,14 @@ export async function ensurePosColumns(env) {
   if (!cols.includes('channel')) s.push(env.DB.prepare("ALTER TABLE orders ADD COLUMN channel TEXT NOT NULL DEFAULT 'online'"));
   if (!cols.includes('order_uuid')) s.push(env.DB.prepare('ALTER TABLE orders ADD COLUMN order_uuid TEXT'));
   s.push(env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS orders_uuid ON orders(order_uuid) WHERE order_uuid IS NOT NULL'));
+  // a refunded till line is marked, so it is never refunded or put back in stock twice
+  const icols = (await env.DB.prepare('PRAGMA table_info(order_items)').all()).results.map(c => c.name);
+  if (!icols.includes('refunded')) s.push(env.DB.prepare('ALTER TABLE order_items ADD COLUMN refunded INTEGER NOT NULL DEFAULT 0'));
+  // one shift is open at a time: open is 1 while the shift runs and empty once it is closed (UNIQUE allows many empties)
+  s.push(env.DB.prepare(`CREATE TABLE IF NOT EXISTS pos_shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, open INTEGER UNIQUE, opened_at TEXT NOT NULL DEFAULT (datetime('now')), opened_by TEXT NOT NULL,
+    opening_cash INTEGER NOT NULL DEFAULT 0, closed_at TEXT, closed_by TEXT, counted_cash INTEGER, expected_cash INTEGER, note TEXT NOT NULL DEFAULT '')`));
+  // the owner's till PIN, kept as a PBKDF2 hash, never the PIN itself
+  s.push(env.DB.prepare('CREATE TABLE IF NOT EXISTS pos_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)'));
   await env.DB.batch(s);
   ready = true;
 }
@@ -34,11 +44,70 @@ async function receipt(env, where, arg) {
   const o = await env.DB.prepare(`SELECT * FROM orders WHERE ${where} = ?`).bind(arg).first();
   if (!o) return null;
   const [items, pays, ev] = await env.DB.batch([
-    env.DB.prepare('SELECT code, title, colour, unit, qty, price, line_total FROM order_items WHERE order_id = ? ORDER BY id').bind(o.id),
-    env.DB.prepare("SELECT method, amount FROM payments WHERE order_id = ? AND kind = 'payment' ORDER BY id").bind(o.id),
+    env.DB.prepare('SELECT id, code, title, colour, unit, qty, price, line_total, refunded FROM order_items WHERE order_id = ? ORDER BY id').bind(o.id),
+    env.DB.prepare("SELECT kind, method, amount FROM payments WHERE order_id = ? AND kind IN ('payment', 'refund') ORDER BY id").bind(o.id),
     env.DB.prepare('SELECT user FROM order_events WHERE order_id = ? ORDER BY id LIMIT 1').bind(o.id)
   ]);
-  return { ref: o.ref, at: o.created_at, name: o.name, phone: o.phone, note: o.note, total: o.total, status: o.status, channel: o.channel || 'online', lines: items.results, payments: pays.results, cashier: ev.results[0] ? ev.results[0].user : '' };
+  return { ref: o.ref, at: o.created_at, name: o.name, phone: o.phone, note: o.note, total: o.total, refunded: o.refunded || 0, status: o.status, channel: o.channel || 'online', lines: items.results, payments: pays.results.filter(p => p.kind === 'payment'), refunds: pays.results.filter(p => p.kind === 'refund'), cashier: ev.results[0] ? ev.results[0].user : '' };
+}
+
+
+/* ---------- shifts: the cash drawer from opening to closing ---------- */
+const openShift = DB => DB.prepare('SELECT * FROM pos_shifts WHERE open = 1').first();
+// cash taken and paid back at the till between two times (refunds paid in cash take money out of the drawer)
+async function drawer(DB, from, to) {
+  const r = await DB.prepare(`SELECT COALESCE(SUM(CASE WHEN p.kind = 'payment' THEN p.amount ELSE 0 END), 0) AS cash_in, COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN p.amount ELSE 0 END), 0) AS cash_out
+    FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.channel = 'pos' AND p.method = 'Cash' AND p.kind IN ('payment', 'refund') AND p.at >= ? AND p.at <= ?`).bind(from, to || '9999-12-31').first();
+  return { cash_in: r.cash_in, cash_out: r.cash_out };
+}
+async function shiftView(DB, sh) {
+  if (!sh) return null;
+  const d = await drawer(DB, sh.opened_at, sh.closed_at), expected = sh.opening_cash + d.cash_in - d.cash_out;
+  return { ...sh, open: !!sh.open, ...d, expected_now: sh.closed_at ? sh.expected_cash : expected, difference: sh.closed_at ? sh.counted_cash - sh.expected_cash : null };
+}
+
+/* ---------- the owner's PIN: voids and refunds by staff who cannot approve them alone ---------- */
+const PIN_RE = /^\d{4,8}$/;
+async function approve(env, req, user, pin) {
+  if (can(user, 'pos.void')) return user.name;
+  if (await tooMany(env, req, 'pospin', 5, 15, false) === true) throw new Bad(429, 'Too many wrong PINs. Wait 15 minutes, or ask the owner or a manager.');
+  const row = await env.DB.prepare("SELECT v FROM pos_config WHERE k = 'pin'").first();
+  if (!row) throw new Bad(403, 'This needs the owner’s PIN, and no PIN is set yet. Ask the owner to set one in Till dashboard.');
+  const saved = JSON.parse(row.v), tried = String(pin || '');
+  const ok = PIN_RE.test(tried) && sameBytes((await hashPassword(tried, saved.salt)).hash, saved.hash);
+  if (!ok) { await tooMany(env, req, 'pospin', 5, 15, true); throw new Bad(403, 'That PIN is not right.'); }
+  return `${user.name} with the owner’s PIN`;
+}
+const tillOrder = async (DB, ref) => {
+  const o = await DB.prepare("SELECT * FROM orders WHERE ref = ? AND channel = 'pos'").bind(String(ref || '')).first();
+  if (!o) throw new Bad(404, 'No till sale with that number.');
+  if (['cancelled', 'refunded'].includes(o.status)) throw new Bad(409, `${o.ref} is already ${o.status === 'cancelled' ? 'voided' : 'refunded in full'}.`);
+  return o;
+};
+
+/* ---------- the till dashboard: sales between two days, by cut length and payment method ---------- */
+const DAYRE = /^\d{4}-\d{2}-\d{2}$/;
+async function tillSales(env, q) {
+  const DB = env.DB, from = DAYRE.test(q.get('from') || '') ? q.get('from') : pkDay(), to = DAYRE.test(q.get('to') || '') ? q.get('to') : from;
+  const where = ["o.channel = 'pos'", "date(o.created_at, '+5 hours') >= ?", "date(o.created_at, '+5 hours') <= ?"], args = [from, to];
+  const cut = Number(q.get('cut'));
+  if (cut > 0) { where.push('EXISTS (SELECT 1 FROM order_items c WHERE c.order_id = o.id AND ROUND(c.qty, 2) = ROUND(?, 2))'); args.push(cut); }
+  const meth = q.get('method');
+  if (PAY[meth]) { where.push("EXISTS (SELECT 1 FROM payments c WHERE c.order_id = o.id AND c.kind = 'payment' AND c.method = ?)"); args.push(PAY[meth]); }
+  const rows = (await DB.prepare(`SELECT o.id, o.ref, o.created_at, o.name, o.phone, o.total, o.refunded, o.status, o.payment_method,
+      (SELECT e.user FROM order_events e WHERE e.order_id = o.id ORDER BY e.id LIMIT 1) AS cashier,
+      (SELECT GROUP_CONCAT(i.title || ' ' || (CASE WHEN i.qty = CAST(i.qty AS INTEGER) THEN CAST(i.qty AS INTEGER) ELSE i.qty END) || ' m', ', ') FROM order_items i WHERE i.order_id = o.id) AS items
+    FROM orders o WHERE ${where.join(' AND ')} ORDER BY o.id DESC LIMIT 2000`).bind(...args).all()).results;
+  const ids = rows.map(r => r.id);
+  const lines = ids.length ? (await DB.prepare(`SELECT order_id, qty, line_total, refunded FROM order_items WHERE order_id IN (SELECT id FROM orders o WHERE ${where.join(' AND ')})`).bind(...args).all()).results : [];
+  const pays = ids.length ? (await DB.prepare(`SELECT kind, method, SUM(amount) AS amount FROM payments WHERE order_id IN (SELECT id FROM orders o WHERE ${where.join(' AND ')}) GROUP BY kind, method`).bind(...args).all()).results : [];
+  const live = rows.filter(r => r.status !== 'cancelled'), byCut = {};
+  for (const l of lines) { if (l.refunded) continue; const k = String(Math.round(l.qty * 100) / 100); byCut[k] = byCut[k] || { cuts: 0, metres: 0, total: 0 }; byCut[k].cuts++; byCut[k].metres = Math.round((byCut[k].metres + l.qty) * 100) / 100; byCut[k].total += l.line_total; }
+  const sum = k => pays.filter(p => p.kind === k).reduce((t, p) => t + p.amount, 0);
+  return { from, to, cut: cut > 0 ? cut : null, method: PAY[meth] ? meth : null, rows: rows.map(({ id, ...r }) => ({ ...r, status: r.status === 'cancelled' ? 'voided' : r.status })),
+    count: live.length, voided: rows.length - live.length, taken: sum('payment'), refunds: sum('refund'), net: sum('payment') - sum('refund'),
+    by_method: Object.fromEntries(Object.values(PAY).map(m => [m, pays.filter(p => p.method === m).reduce((t, p) => t + (p.kind === 'payment' ? p.amount : -p.amount), 0)])),
+    by_cut: Object.entries(byCut).sort((a, b) => Number(a[0]) - Number(b[0])).map(([m, v]) => ({ m: Number(m), ...v })) };
 }
 
 export async function posApi(req, env, route, m, user) {
@@ -61,6 +130,7 @@ export async function posApi(req, env, route, m, user) {
     // the same sale sent twice (a slow connection, a double tap, or a sale kept while offline) is answered with the first
     const seen = await receipt(env, 'order_uuid', uuid);
     if (seen) return json({ ...seen, repeat: true });
+    if (!(await openShift(DB))) throw new Bad(409, 'Open the shift first: count the cash in the drawer, then press Open shift.');
 
     // each cut stays its own line (a 4.5 m cut and a 0.78 m cut are two lengths of cloth on the slip); stock is checked per shade
     const cuts = (Array.isArray(b.lines) ? b.lines : []).slice(0, 40).map(l => {
@@ -100,7 +170,7 @@ export async function posApi(req, env, route, m, user) {
     }
     for (const x of pays) s.push(DB.prepare(`INSERT INTO payments (order_id, kind, amount, method, reference, note, user) VALUES (${OID}, 'payment', ?, ?, '', 'Till', ?)`).bind(ref, x.amount, PAY[x.method], user.username));
     s.push(DB.prepare(`INSERT INTO order_events (order_id, text, user) VALUES (${OID}, ?, ?)`).bind(ref, `Sold at the till by ${user.name}, paid ${method.toLowerCase()}`, user.username));
-    if (phone) s.push(DB.prepare(`INSERT INTO customers (phone, name, city, orders, spent) VALUES (?, ?, 'Lahore', 1, ?) ON CONFLICT(phone) DO UPDATE SET name = excluded.name, orders = customers.orders + 1, spent = customers.spent + excluded.spent, last_at = datetime('now')`).bind(phone, name, total));
+    if (phone) s.push(DB.prepare(`INSERT INTO customers (phone, name, city, orders, spent) VALUES (?, ?, 'Lahore', 1, ?) ON CONFLICT(phone) DO UPDATE SET name = excluded.name, orders = customers.orders + 1, spent = customers.spent + excluded.spent, last_at = datetime('now')`).bind(phoneKey(phone), name, total));
     s.push(auditStmt(env, user, 'Till sale', 'order', ref, `${lines.map(l => `${l.p.title} ${l.metres} m`).join(', ')}; ${money(total)} ${method}`));
     try { await DB.batch(s); }
     catch (e) {
@@ -126,11 +196,120 @@ export async function posApi(req, env, route, m, user) {
     need(user, 'pos');
     const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('day') || '') ? url.searchParams.get('day') : pkDay();
     const rows = (await DB.prepare(`SELECT o.ref, o.created_at, o.name, o.total, o.status, o.payment_method, COALESCE(o.channel, 'online') AS channel,
-        (SELECT GROUP_CONCAT(i.title || ' ' || i.qty || CASE i.unit WHEN 'metre' THEN ' m' ELSE ' pc' END, ', ') FROM order_items i WHERE i.order_id = o.id) AS items
+        (SELECT GROUP_CONCAT(i.title || ' ' || (CASE WHEN i.qty = CAST(i.qty AS INTEGER) THEN CAST(i.qty AS INTEGER) ELSE i.qty END) || CASE i.unit WHEN 'metre' THEN ' m' ELSE ' pc' END, ', ') FROM order_items i WHERE i.order_id = o.id) AS items
       FROM orders o WHERE date(o.created_at, '+5 hours') = ? ORDER BY o.id DESC LIMIT 300`).bind(day).all()).results;
     const till = rows.filter(r => r.channel === 'pos' && r.status !== 'cancelled' && r.status !== 'refunded');
     const by = {}; for (const r of till) by[r.payment_method] = (by[r.payment_method] || 0) + r.total;
-    return json({ day, sales: rows, till_total: till.reduce((s, r) => s + r.total, 0), till_count: till.length, by_method: by, can_void: can(user, 'pos.void') });
+    return json({ day, sales: rows, till_total: till.reduce((s, r) => s + r.total, 0), till_count: till.length, by_method: by, can_void: true, needs_pin: !can(user, 'pos.void'), can_report: can(user, 'pos.report') });
+  }
+
+  /* shifts */
+  if (route === '/pos/shift' && m === 'GET') {
+    need(user, 'pos');
+    const recent = (await DB.prepare('SELECT * FROM pos_shifts WHERE open IS NULL ORDER BY id DESC LIMIT 30').all()).results;
+    return json({ shift: await shiftView(DB, await openShift(DB)), recent: await Promise.all(recent.map(r => shiftView(DB, r))) });
+  }
+  if (route === '/pos/shift/open' && m === 'POST') {
+    need(user, 'pos');
+    const b = await body(req), cash = Math.round(Number(String(b.opening_cash ?? '').replace(/,/g, '')));
+    if (!Number.isFinite(cash) || cash < 0 || cash > 100000000) throw new Bad(400, 'Enter the cash in the drawer in rupees, e.g. 5000, or 0.');
+    try {
+      await DB.batch([DB.prepare('INSERT INTO pos_shifts (open, opened_by, opening_cash) VALUES (1, ?, ?)').bind(user.name, cash),
+        auditStmt(env, user, 'Opened till shift', 'shift', '', `${money(cash)} in the drawer`)]);
+    } catch (e) { if (/UNIQUE/i.test(String(e.message))) throw new Bad(409, 'A shift is already open. Close it first.'); throw e; }
+    return json({ shift: await shiftView(DB, await openShift(DB)) });
+  }
+  if (route === '/pos/shift/close' && m === 'POST') {
+    need(user, 'pos');
+    const b = await body(req), sh = await openShift(DB);
+    if (!sh) throw new Bad(409, 'No shift is open.');
+    const counted = Math.round(Number(String(b.counted_cash ?? '').replace(/,/g, '')));
+    if (!Number.isFinite(counted) || counted < 0 || counted > 100000000 || String(b.counted_cash ?? '').trim() === '') throw new Bad(400, 'Count the cash in the drawer and enter it in rupees.');
+    const v = await shiftView(DB, sh), diff = counted - v.expected_now, note = longText(b.note, 300);
+    if (diff !== 0 && note.length < 3) throw new Bad(400, `The drawer is ${money(Math.abs(diff))} ${diff > 0 ? 'over' : 'short'}. Add a note saying why.`);
+    await DB.batch([
+      DB.prepare("UPDATE pos_shifts SET open = NULL, closed_at = datetime('now'), closed_by = ?, counted_cash = ?, expected_cash = ?, note = ? WHERE id = ? AND open = 1").bind(user.name, counted, v.expected_now, note, sh.id),
+      auditStmt(env, user, 'Closed till shift', 'shift', String(sh.id), `Expected ${money(v.expected_now)}, counted ${money(counted)}${diff ? `, ${money(Math.abs(diff))} ${diff > 0 ? 'over' : 'short'}` : ''}`),
+      ...(diff ? [notifyStmt(env, 'till', `Till drawer ${diff > 0 ? 'over' : 'short'} by ${money(Math.abs(diff))}`, `Shift closed by ${user.name}: ${note}`, '#/pos-admin')] : [])
+    ]);
+    return json({ shift: await shiftView(DB, await DB.prepare('SELECT * FROM pos_shifts WHERE id = ?').bind(sh.id).first()) });
+  }
+
+  /* the owner's PIN */
+  if (route === '/pos/pin' && m === 'GET') {
+    need(user, 'pos');
+    return json({ set: !!(await DB.prepare("SELECT 1 FROM pos_config WHERE k = 'pin'").first()), can_set: user.role === 'super', needs_pin: !can(user, 'pos.void') });
+  }
+  if (route === '/pos/pin' && m === 'POST') {
+    if (user.role !== 'super') throw new Bad(403, 'Only the owner or a Super Administrator can set the till PIN.');
+    const b = await body(req), pin = String(b.pin || '');
+    if (!PIN_RE.test(pin)) throw new Bad(400, 'The PIN is 4 to 8 digits.');
+    if (/^(\d)\1+$/.test(pin) || '0123456789012345678'.includes(pin) || '9876543210987654321'.includes(pin)) throw new Bad(400, 'Choose a PIN that is harder to guess than repeated or running digits.');
+    const h = await hashPassword(pin);
+    await DB.batch([DB.prepare("INSERT INTO pos_config (k, v) VALUES ('pin', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(h)),
+      auditStmt(env, user, 'Set till PIN', 'pos', '', 'The PIN for voids and refunds was set or changed')]);
+    return json({ ok: true });
+  }
+
+  /* void a whole till sale: every payment is paid back and every cut goes back on sale */
+  if (route === '/pos/void' && m === 'POST') {
+    need(user, 'pos');
+    const b = await body(req), o = await tillOrder(DB, b.ref), reason = longText(b.reason, 300);
+    if (reason.length < 3) throw new Bad(400, 'Give a reason for the void.');
+    if (o.refunded > 0) throw new Bad(409, 'Part of this sale was refunded already. Refund the other cuts instead.');
+    const who = await approve(env, req, user, b.pin);
+    const paid = (await DB.prepare("SELECT method, SUM(amount) AS amount FROM payments WHERE order_id = ? AND kind = 'payment' GROUP BY method").bind(o.id).all()).results;
+    await DB.batch([
+      DB.prepare("UPDATE orders SET status = 'cancelled', cancel_reason = ?, refunded = paid_amount, updated_at = datetime('now') WHERE id = ? AND status NOT IN ('cancelled', 'refunded')").bind('Voided at the till: ' + reason, o.id),
+      ...paid.map(p => DB.prepare("INSERT INTO payments (order_id, kind, amount, method, reference, note, user) VALUES (?, 'refund', ?, ?, '', ?, ?)").bind(o.id, p.amount, p.method, 'Void: ' + reason, user.username)),
+      DB.prepare('UPDATE order_items SET refunded = 1 WHERE order_id = ?').bind(o.id),
+      ...(await releaseStmts(env, o.id, user, `Till sale ${o.ref} voided`)),
+      DB.prepare('UPDATE customers SET orders = MAX(0, orders - 1), spent = MAX(0, spent - ?) WHERE phone = ?').bind(o.paid_amount, phoneKey(o.phone)),
+      DB.prepare('INSERT INTO order_events (order_id, text, user) VALUES (?, ?, ?)').bind(o.id, `Voided by ${who}: ${reason}. ${money(o.paid_amount)} paid back, cuts put back on sale`, user.username),
+      auditStmt(env, user, 'Voided till sale', 'order', o.ref, `${money(o.paid_amount)}; ${reason}; approved by ${who}`),
+      notifyStmt(env, 'refund', `${o.ref} voided`, `${money(o.paid_amount)} paid back by ${who}: ${reason}`, '#/pos-admin')
+    ]);
+    return json(await receipt(env, 'ref', o.ref));
+  }
+
+  /* refund some cuts of a till sale, paid back one way; the cuts go back on sale unless they are kept (e.g. damaged) */
+  if (route === '/pos/refund' && m === 'POST') {
+    need(user, 'pos');
+    const b = await body(req), o = await tillOrder(DB, b.ref), reason = longText(b.reason, 300);
+    const ids = [...new Set((Array.isArray(b.items) ? b.items : []).map(Number).filter(n => n > 0))].slice(0, 40);
+    if (!ids.length) throw new Bad(400, 'Tick the cuts to refund.');
+    if (!PAY[b.method]) throw new Bad(400, 'Choose how the money goes back: cash, card or bank transfer.');
+    if (reason.length < 3) throw new Bad(400, 'Give a reason for the refund.');
+    const items = (await DB.prepare(`SELECT * FROM order_items WHERE order_id = ? AND id IN (${ids.map(() => '?').join(',')})`).bind(o.id, ...ids).all()).results;
+    if (items.length !== ids.length) throw new Bad(400, 'A ticked cut is not on this sale. Reload and try again.');
+    if (items.some(i => i.refunded)) throw new Bad(409, 'A ticked cut was refunded already.');
+    const amount = items.reduce((t, i) => t + i.line_total, 0), room = o.paid_amount - o.refunded, restock = b.restock !== false;
+    if (amount > room) throw new Bad(400, `You can refund up to ${money(room)} on this sale.`);
+    const who = await approve(env, req, user, b.pin), full = amount === room, label = items.map(i => `${i.title} ${i.qty} m`).join(', ');
+    const s = [
+      DB.prepare("INSERT INTO payments (order_id, kind, amount, method, reference, note, user) VALUES (?, 'refund', ?, ?, '', ?, ?)").bind(o.id, amount, PAY[b.method], 'Refund: ' + reason, user.username),
+      DB.prepare(`UPDATE orders SET refunded = refunded + ?, status = CASE WHEN ? THEN 'refunded' ELSE status END, updated_at = datetime('now') WHERE id = ?`).bind(amount, full ? 1 : 0, o.id),
+      DB.prepare(`UPDATE order_items SET refunded = 1 WHERE order_id = ? AND refunded = 0 AND id IN (${ids.map(() => '?').join(',')})`).bind(o.id, ...ids),
+      DB.prepare('UPDATE customers SET spent = MAX(0, spent - ?) WHERE phone = ?').bind(amount, phoneKey(o.phone)),
+      DB.prepare('INSERT INTO order_events (order_id, text, user) VALUES (?, ?, ?)').bind(o.id, `Refunded ${money(amount)} by ${PAY[b.method].toLowerCase()} for ${label}, approved by ${who}: ${reason}${restock ? '. Cuts put back on sale' : '. Cuts kept off sale'}`, user.username),
+      auditStmt(env, user, 'Refunded till sale', 'order', o.ref, `${money(amount)} ${PAY[b.method]} for ${label}; ${reason}; approved by ${who}`),
+      notifyStmt(env, 'refund', `Refund on ${o.ref}`, `${money(amount)} for ${label}, approved by ${who}: ${reason}`, '#/pos-admin')
+    ];
+    if (restock) for (const i of items) {
+      if (!i.product_id) continue;
+      s.push(DB.prepare("UPDATE products SET stock_m = ROUND(stock_m + ?, 2), updated_at = datetime('now') WHERE id = ?").bind(i.qty, i.product_id),
+        DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) VALUES (?, NULL, 'return', 'metre', ?, ?, ?, ?)").bind(i.product_id, i.qty, o.id, `Refund of ${o.ref}`, user.username));
+    }
+    await DB.batch(s);
+    return json(await receipt(env, 'ref', o.ref));
+  }
+
+  /* till dashboard (owner and managers) */
+  if (route === '/pos/sales' && m === 'GET') {
+    if (!can(user, 'pos.report')) throw new Bad(403, 'Your role does not allow this.');
+    const d = await tillSales(env, url.searchParams);
+    if (url.searchParams.get('format') === 'csv') return csv(d.rows.map(r => ({ ...r, created_at: r.created_at })), ['ref', 'created_at', 'name', 'phone', 'items', 'payment_method', 'total', 'refunded', 'status', 'cashier'], `enzo-till-${d.from}-to-${d.to}`);
+    return json({ ...d, can_set_pin: user.role === 'super' });
   }
   return null;
 }
