@@ -201,6 +201,20 @@ r = await call('DELETE', '/site/photos/' + spare, undefined, owner); ok(r.status
 ok(db.prepare('SELECT COUNT(*) AS n FROM images WHERE id = ?').get(spare).n === 0, 'and its file is gone');
 realHome = null;
 
+console.log('\nA limit on changes per person');
+env.CHANGE_LIMIT = '3'; db.exec('DELETE FROM limits');
+const codes = [];
+for (let i = 0; i < 4; i++) codes.push((await call('PUT', '/site/draft', { key: 'headings', body: { contact: 'Try ' + i } }, owner)).status);
+ok(JSON.stringify(codes) === '[200,200,200,429]', 'the 4th change in a minute is refused', codes);
+r = await call('PUT', '/site/draft', { key: 'headings', body: { contact: 'x' } }, owner);
+ok(r.status === 429 && /Wait a moment/.test(r.d.error), 'with a plain message', r.d);
+r = await call('GET', '/site', undefined, owner); ok(r.status === 200, 'reading still works');
+r = await call('PUT', '/site/draft', { key: 'headings', body: { contact: 'From another person' } }, cashier);
+ok(r.status !== 429, 'another person is not held back', r.status);
+db.exec("UPDATE limits SET at = datetime('now', '-2 minutes')");
+r = await call('PUT', '/site/draft', { key: 'headings', body: { contact: 'Later' } }, owner); ok(r.status === 200, 'a minute later changes work again', r.d);
+delete env.CHANGE_LIMIT;
+
 console.log('\nSame result as the enzolhr.com build');
 const orig = { 'hero:lead': { original: 'Own lead.', applied: 'Old lead' } };
 let h = renderPage(HOME.replace('Own lead.', 'Old lead'), '/', {}, orig);

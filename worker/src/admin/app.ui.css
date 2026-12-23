@@ -398,3 +398,11 @@ a.hrow:hover span:first-child { text-decoration: underline; }
 .bsq .list li b{grid-column:1/-1;font-weight:500}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tag.bad { background: #FDE8E8; color: #9B1C1C; }
+
+/* Shop / enzolhr.com switch at the top of the menu */
+.suite { display: flex; gap: 3px; margin: 2px 0 6px; padding: 3px; border: 1px solid #2E333D; border-radius: 9px; }
+.suite a { flex: 1; justify-content: center; margin: 0; padding: 6px 8px; font-size: 13px; }
+.suite a.on { background: var(--blue); color: #fff; }
+.suite-live { margin: 0 0 12px; padding: 0 4px; }
+.suite-live a { display: inline; padding: 0; color: var(--side-t); font-size: 12px; text-decoration: underline; }
+.suite-live a:hover { background: none; }

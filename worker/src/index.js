@@ -213,6 +213,8 @@ async function adminRoute(req, env, path) {
   const user = await currentUser(req, env);
   if (!user) return isPrint ? new Response('Sign in to the admin first.', { status: 401, headers: PAGE_HEADERS }) : json({ error: 'Sign in again.', signin: true, configured: !!env.ADMIN_PASSWORD }, 401);
   if (route === '/me' && m === 'GET') return json({ user, role: ROLES[user.role].label, perms: ROLES[user.role].perms });
+  // at most 60 changes a minute for each person (and device): far above normal use, it stops a runaway script or a stolen session
+  if (m !== 'GET' && await tooMany(env, req, 'change:' + user.username, Number(env.CHANGE_LIMIT) || 60, 1) === true) throw new Bad(429, 'Too many changes in one minute. Wait a moment, then try again.');
   const ts = await twoStepApi(req, env, route, m, user, body);
   if (ts) return ts;
   const site = await siteApi(req, env, route, m, user, body);

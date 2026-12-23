@@ -65,7 +65,7 @@
     return fetch(BASE + path, init).catch(function () { var x = new Error('No connection.'); x.offline = true; throw x; }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (r.status === 401 && d.signin) { showLogin(d.configured === false ? 'No owner password is set yet.' : ME ? 'Your session has ended. Sign in again to continue.' : ''); throw new Error('Sign in again.'); }
-        if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+        if (!r.ok) { var er = new Error(d.error || 'Something went wrong.'); if (r.status === 429) er.busy = true; throw er; }
         return d;
       });
     });
@@ -295,8 +295,13 @@
   var allowed = function (name) { var it = ITEM[name]; return !it || !it.perm || (it.perm === '*' ? PERMS.indexOf('*') >= 0 : can(it.perm)); };
   // where a role lands: the overview when it may see it, else its first page (a Cashier lands on the till)
   var home = function () { for (var g = 0; g < NAV.length; g++) for (var i = 0; i < NAV[g][1].length; i++) if (allowed(NAV[g][1][i][0])) return NAV[g][1][i][0]; return 'signin'; };
+  // which website a page belongs to, for the Shop / enzolhr.com switch
+  var suiteOf = function (name, qs) { return name === 'website' || name === 'site-preview' || (name === 'visitors' && qs && qs.get('site') === 'main') ? 'main' : 'shop'; };
   function buildNav() {
-    $('#nav').innerHTML = NAV.map(function (g) {
+    var suite = allowed('website') ? '<div class="suite" role="group" aria-label="Website">' +
+      '<a href="#/' + home() + '" data-suite="shop">Shop</a><a href="#/website" data-suite="main">enzolhr.com</a></div>' +
+      '<p class="suite-live small"><a href="https://shop.enzolhr.com/" target="_blank" rel="noopener" data-live="shop">Open shop.enzolhr.com ↗</a><a href="https://enzolhr.com/" target="_blank" rel="noopener" data-live="main" hidden>Open enzolhr.com ↗</a></p>' : '';
+    $('#nav').innerHTML = suite + NAV.map(function (g) {
       var items = g[1].filter(function (i) { return allowed(i[0]); });
       return items.length ? '<p class="nav-h" data-group="' + esc(g[0]) + '">' + esc(g[0]) + '</p>' + items.map(function (i) { return '<a href="#/' + i[0] + '" data-nav="' + i[0] + '">' + icon(i[2]) + '<span>' + esc(i[1]) + '</span>' + (i[4] ? '<span class="pill" id="' + i[4] + '" hidden></span>' : '') + '</a>'; }).join('') : '';
     }).join('');
@@ -1182,7 +1187,7 @@
         return api('/pos/sale', { method: 'POST', body: item.sale }).then(function (r) {
           posQueue(posQueue().filter(function (x) { return !same(item)(x); })); toast('A sale kept on this device is saved as ' + r.ref + '.', 'ok'); return false;
         }, function (e) {
-          if (e.offline || e.message === 'Sign in again.') return true;
+          if (e.offline || e.busy || e.message === 'Sign in again.') return true;
           posQueue(posQueue().map(function (x) { if (same(item)(x)) { x.state = 'refused'; x.error = e.message; } return x; }));
           toast('A sale kept on this device could not be saved: ' + e.message, 'err'); return false;
         });
@@ -1281,7 +1286,7 @@
         api('/pos/sale', { method: 'POST', body: sale }).then(function (r) { cart = []; return load().then(function () { draw(); showReceipt(r); }); })
           .catch(function (x) {
             busy(btn, false);
-            if (x.offline) { posQueue(posQueue().concat({ sale: sale, state: 'waiting', at: Date.now() })); cart = []; draw(); toast('No connection. The sale is kept on this device and will be sent when the connection is back. Stock is checked again then.'); return; }
+            if (x.offline || x.busy) { posQueue(posQueue().concat({ sale: sale, state: 'waiting', at: Date.now() })); cart = []; draw(); toast('No connection. The sale is kept on this device and will be sent when the connection is back. Stock is checked again then.'); return; }
             err.textContent = x.message; load().then(draw);
           });
       };
@@ -1508,6 +1513,9 @@
     var known = !!pages[name], ok = known && allowed(name);
     $$('#nav a').forEach(function (a) { var on = ok && a.getAttribute('data-nav') === name; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $$('#nav .nav-h').forEach(function (h) { h.classList.toggle('on', ok && !!ITEM[name] && h.getAttribute('data-group') === ITEM[name].group); });
+    var su = suiteOf(name, qs);
+    $$('#nav [data-suite]').forEach(function (a) { var on = a.getAttribute('data-suite') === su; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+    $$('#nav [data-live]').forEach(function (a) { a.hidden = a.getAttribute('data-live') !== su; });
     $('#bar-t').textContent = ok ? TITLES[name] || 'ENZO' : 'ENZO';
     $('#side').classList.remove('open'); $('#modal').hidden = true;
     if (!known || !ok) {
