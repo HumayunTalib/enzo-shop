@@ -6,6 +6,7 @@
    Blocks: announcement { text, link, link_text } · hero { kicker, headline, lead } · meta:<page path> { title, description } */
 import { Bad, json, text, longText, auditStmt, can, need } from './lib.js';
 import { countedMainPath } from './visit-rules.js';
+import { renderPage, previewDocument, PREVIEW_HEADERS } from './site-render.js';
 
 const SITE = 'https://enzolhr.com';
 let ready = false;
@@ -73,11 +74,26 @@ async function getSite(path) {
 }
 
 export async function siteApi(req, env, route, m, user, body) {
-  if (!route.startsWith('/site')) return null;
+  if (!route.startsWith('/site') && route !== '/print/site-preview') return null;
   if (!can(user, 'site.content') && !can(user, 'site.publish')) need(user, 'site.content');
   await ensureSite(env);
   const DB = env.DB, who = user.username, q = new URL(req.url).searchParams;
 
+  /* Full-page preview: the live enzolhr.com page with the drafts (or only what is live) applied, the same way
+     enzolhr.com applies published content. Opened in a frame inside the admin; it runs no scripts. */
+  if (route === '/print/site-preview' && m === 'GET') {
+    const p = q.get('path') || '/', mode = q.get('mode') === 'live' ? 'live' : 'draft';
+    if (!countedMainPath(p)) throw new Bad(400, 'Choose a page of enzolhr.com.');
+    const [{ blocks: B }, page, orig] = await Promise.all([state(env), getSite(p), getSite('/content/site-originals.json').then(JSON.parse).catch(() => ({}))]);
+    const use = {}, drafts = [];
+    for (const [k, b] of Object.entries(B)) {
+      const pick = mode === 'draft' && b.draft ? b.draft : b.published;
+      if (mode === 'draft' && b.draft && (k === 'announcement' || k === 'hero' || k === 'meta:' + p)) drafts.push(k);
+      if (pick && !isEmpty(pick.body)) use[k] = pick.body;
+    }
+    const label = mode === 'live' ? 'Preview of enzolhr.com' + p + ' as it is live now' : drafts.length ? 'Preview with your drafts. Visitors don’t see this until it is published.' : 'Preview: no drafts on this page, so this is what visitors see';
+    return new Response(previewDocument(renderPage(page, p, use, orig), p, label), { headers: PREVIEW_HEADERS });
+  }
   if (route === '/site' && m === 'GET') {
     const s = await state(env);
     let live = null; try { live = JSON.parse(await getSite('/content/site-blocks.json')).version; } catch (e) { live = 0; }
