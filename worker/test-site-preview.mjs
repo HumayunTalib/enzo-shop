@@ -10,7 +10,17 @@ const HOME = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'">
 <title>ENZO | Fabric mill</title><meta name="description" content="Own description">
 <meta property="og:title" content="ENZO | Fabric mill"><meta property="og:description" content="Own description">
-<link rel="stylesheet" href="output.css"></head><body>
+<link rel="stylesheet" href="output.css"><!--#home-switches--><!--/#home-switches-->
+</head><body>
+<header><nav class="nav" aria-label="Primary"><!--#menu-->
+      <a href="products/">Fabrics</a>
+      <a href="about.html">About</a>
+    <!--/#menu--></nav><!--#menu-cta--><a href="quote/" class="btn btn-primary header-cta">Request a Quote</a><!--/#menu-cta--></header>
+<nav class="mobile-nav"><a href="index.html">Home</a><!--#menu-mobile-->
+  <a href="products/">Fabrics</a>
+<!--/#menu-mobile--></nav>
+<section class="hs" id="qualities" aria-labelledby="q-h"><h2 id="q-h" class="hs-h2">In stock, priced per metre</h2></section>
+<section class="hs" id="stock" aria-labelledby="s-h"><h2 id="s-h">Finished &amp; ready</h2></section>
 <p class="hx-kicker"><!--#hero-kicker--><span class="hx-dot" aria-hidden="true"></span>Since 1996<!--/#hero-kicker--></p>
 <h1><!--#hero-headline--><span class="hx-l">Fabric</span> <span class="hx-l">from Lahore</span><!--/#hero-headline--></h1>
 <p><!--#hero-lead-->Own lead.<!--/#hero-lead--></p>
@@ -27,7 +37,12 @@ globalThis.fetch = async (u, o) => {
     if (p === '/') return new Response(HOME);
     if (p === '/about.html') return new Response(ABOUT);
     if (p === '/content/site-originals.json') return new Response('{}');
+    if (p === '/journal/x.html') return new Response(HOME.replace(/href="(products|about|quote)/g, 'href="../$1'));
     return new Response('not found', { status: 404 });
+  }
+  if (url.startsWith('https://raw.githubusercontent.com/HumayunTalib/enzo-platform/main/partials/')) {
+    if (url.endsWith('header.html')) return new Response('<nav class="nav"><!--#menu-->\n      <a href="{{BASE}}products/">Fabrics</a>\n    <!--/#menu--></nav><!--#menu-cta--><a href="{{BASE}}quote/" class="btn btn-primary header-cta">Request a Quote</a><!--/#menu-cta-->');
+    if (url.endsWith('mobile-nav.html')) return new Response('<nav><!--#menu-mobile-->\n  <a href="{{BASE}}products/">Fabrics</a>\n<!--/#menu-mobile--></nav>');
   }
   return _fetch(u, o);
 };
@@ -92,6 +107,42 @@ siteUp = false;
 p = await preview('?path=/', owner);
 ok(p.status === 502, 'enzolhr.com down: says so, shows nothing stale', p.status);
 siteUp = true;
+
+console.log('\nMenu and home page sections');
+r = await call('GET', '/site/page?path=/', undefined, owner);
+ok(JSON.stringify(r.d.menu) === JSON.stringify([{ label: 'Fabrics', link: '/products/', hidden: false }, { label: 'About', link: '/about.html', hidden: false }]), 'today’s menu read from the page, links made whole', r.d.menu);
+ok(r.d.cta && r.d.cta.text === 'Request a Quote' && r.d.cta.link === '/quote/', 'today’s header button', r.d.cta);
+ok(r.d.sections && r.d.sections[0].title === 'In stock, priced per metre' && r.d.sections.find(x => x.id === 'stock').title === 'Finished & ready', 'home sections with their headings', r.d.sections);
+const bad = async (body, n) => { const x = await call('PUT', '/site/draft', { key: 'menu', body }, owner); ok(x.status === 400, n, x.d); };
+await bad({ items: [{ label: 'X', link: 'javascript:alert(1)' }], cta_off: true }, 'menu: unsafe link refused');
+await bad({ items: [{ label: 'X', link: '/a/', hidden: true }], cta_off: true }, 'menu: at least one link shown');
+await bad({ items: Array.from({ length: 9 }, (x, i) => ({ label: 'L' + i, link: '/a/' })), cta_off: true }, 'menu: up to 8 links');
+await bad({ items: [{ label: 'X', link: '/a/' }], cta_text: 'Get prices' }, 'menu: button needs a link or to be off');
+await bad({ items: [{ label: '', link: '/a/' }], cta_off: true }, 'menu: every link needs words');
+r = await call('PUT', '/site/draft', { key: 'switches', body: { hide: ['stock', 'hero'] } }, owner);
+ok(r.status === 400, 'switches: only known home sections', r.d);
+r = await call('PUT', '/site/draft', { key: 'menu', body: { items: [{ label: 'Fabrics & yarn', link: '/products/' }, { label: 'Kept', link: '/about.html', hidden: true }, { label: 'Wholesale', link: '/international-buyers/' }], cta_text: 'Get prices', cta_link: '/quote/' } }, owner);
+ok(r.status === 200, 'menu draft saved', r.d);
+await call('PUT', '/site/draft', { key: 'switches', body: { hide: ['stock'] } }, owner);
+p = await preview('?path=/', owner);
+ok(p.t.includes('<!--#menu-->\n      <a href="/products/">Fabrics &amp; yarn</a>\n      <a href="/international-buyers/">Wholesale</a>\n    <!--/#menu-->'), 'preview: new menu, hidden link left out');
+ok(p.t.includes('<!--#menu-cta--><a href="/quote/" class="btn btn-primary header-cta">Get prices</a><!--/#menu-cta-->') && p.t.includes('class="btn btn-primary btn-block">Get prices</a>'), 'preview: header and phone button');
+ok(p.t.includes('<style>#stock{display:none!important}</style>'), 'preview: switched-off section hidden');
+p = await preview('?path=/journal/x.html', owner);
+ok(p.t.includes('<a href="/products/">Fabrics &amp; yarn</a>') && !p.t.includes('#stock{'), 'preview on another page: menu yes, home switches no');
+r = await call('POST', '/site/publish', { key: 'menu', body: { items: [{ label: 'Fabrics & yarn', link: '/products/' }], cta_off: true } }, owner);
+ok(r.status === 200, 'menu published');
+r = await call('GET', '/../../api/site-content');
+ok(r.d.blocks.menu && r.d.blocks.menu.items.length === 1 && r.d.blocks.menu.cta_off === true && !r.d.blocks.switches, 'feed has the published menu, not the draft switches', r.d.blocks);
+await call('PUT', '/site/draft', { key: 'menu', body: { items: [], cta_text: '', cta_link: '' } }, owner);
+p = await preview('?path=/journal/x.html', owner);
+ok(p.t.includes('<a href="../products/">Fabrics</a>') && p.t.includes('<a href="../quote/" class="btn btn-primary header-cta">Request a Quote</a>'), 'preview of going back: the site’s own menu, with the right ../ for the page');
+r = await call('POST', '/site/publish', { key: 'menu', body: { items: [], cta_text: '', cta_link: '' } }, owner);
+ok(r.status === 200, 'going back to the site’s own menu publishes', r.d);
+r = await call('GET', '/../../api/site-content');
+ok(!r.d.blocks.menu, 'feed no longer carries a menu, so the site shows its own', r.d.blocks);
+r = await call('GET', '/site/history?key=menu', undefined, owner);
+ok(r.d.history.length === 2, 'both menu versions kept, either can be put back', r.d.history.length);
 
 console.log('\nSame result as the enzolhr.com build');
 const orig = { 'hero:lead': { original: 'Own lead.', applied: 'Old lead' } };

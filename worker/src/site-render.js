@@ -3,7 +3,7 @@
    rebuilt), narrowed to one page and working on text instead of files. test-site-preview.mjs checks the two give the
    same page. Keep them in step: a change to one is a change to both.
 
-   blocks: { announcement, hero, 'meta:<path>' } as published (or as drafted, for a preview of drafts).
+   blocks: { announcement, hero, 'meta:<path>', menu, switches } as published (or as drafted, for a preview of drafts).
    orig:   content/site-originals.json from enzolhr.com: what each page had before content was applied, so a block
            that is emptied shows the page's own text again. */
 
@@ -31,6 +31,40 @@ function manage(orig, id, current, want, write) {
   else if (rec && same(current, rec.applied)) write(rec.original);
 }
 
+/* The menu and the home switches: the same functions as tools/site-blocks.js in enzo-platform. Keep them the same. */
+export const HOME_SECTIONS = ['qualities', 'products', 'orders', 'stock', 'model', 'story', 'contact'];
+export function menuParts(m) {
+  const items = (m && m.items || []).filter(i => i && !i.hidden && i.label && safeLink(i.link));
+  if (!items.length) return null;   // no menu set: the page keeps the partial's own
+  const a = (i, cls) => '<a href="' + esc(safeLink(i.link)) + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(i.label) + '</a>';
+  const cta = !m.cta_off && m.cta_text && safeLink(m.cta_link) ? { label: m.cta_text, link: m.cta_link } : null;
+  return {
+    menu: '\n' + items.map(i => '      ' + a(i) + '\n').join('') + '    ',
+    'menu-mobile': '\n' + items.map(i => '  ' + a(i) + '\n').join('') + (cta ? '  ' + a(cta, 'btn btn-primary btn-block') + '\n' : ''),
+    'menu-cta': cta ? a(cta, 'btn btn-primary header-cta') : ''
+  };
+}
+export function switchesStyle(s) {
+  const ids = HOME_SECTIONS.filter(x => s && Array.isArray(s.hide) && s.hide.includes(x));
+  return ids.length ? '<style>' + ids.map(x => '#' + x).join(',') + '{display:none!important}</style>' : '';
+}
+export function applyMenu(html, parts) {
+  if (!parts) return html;
+  for (const k of Object.keys(parts)) {
+    const re = new RegExp('(<!--#' + k + '-->)[\\s\\S]*?(<!--/#' + k + '-->)');
+    if (re.test(html)) html = html.replace(re, (x, o, c) => o + parts[k] + c);
+  }
+  return html;
+}
+/* The site's own menu from its partials (the build writes these when no menu is published), for a preview of going
+   back to it. base is the ../ the build puts in front of links on deeper pages. */
+export function ownMenuParts(header, mobile, base) {
+  const take = (src, k) => ((src.match(new RegExp('<!--#' + k + '-->([\\s\\S]*?)<!--/#' + k + '-->')) || [])[1]);
+  const out = { menu: take(header, 'menu'), 'menu-cta': take(header, 'menu-cta'), 'menu-mobile': take(mobile, 'menu-mobile') };
+  for (const k of Object.keys(out)) { if (out[k] === undefined) return null; out[k] = out[k].replace(/\{\{BASE\}\}/g, base); }
+  return out;
+}
+
 export function announcementBar(a) {
   a = a || {};
   const link = safeLink(a.link);
@@ -38,7 +72,7 @@ export function announcementBar(a) {
     esc(a.text) + (link ? ' <a href="' + esc(link) + '" style="color:#fff;font-weight:600;text-decoration:underline">' + esc(a.link_text || 'Read more') + '</a>' : '') + '</div>' : '';
 }
 
-export function renderPage(html, path, blocks, orig) {
+export function renderPage(html, path, blocks, orig, ownMenu) {
   blocks = blocks || {}; orig = orig || {};
   // page title and description
   const b = blocks['meta:' + path];
@@ -66,10 +100,17 @@ export function renderPage(html, path, blocks, orig) {
     }
   }
 
+  // home page switches
+  if (path === '/') {
+    const sw = /<!--#home-switches-->[\s\S]*?<!--\/#home-switches-->/;
+    if (sw.test(html)) html = html.replace(sw, () => '<!--#home-switches-->' + switchesStyle(blocks.switches) + '<!--/#home-switches-->');
+  }
+
   // announcement bar
   const re = /<!--#announcement-->[\s\S]*?<!--\/#announcement-->/;
   if (re.test(html)) html = html.replace(re, () => '<!--#announcement-->' + announcementBar(blocks.announcement) + '<!--/#announcement-->');
-  return html;
+  // menu: the one set in the admin, or (for a preview of going back) the site's own
+  return applyMenu(html, menuParts(blocks.menu) || ownMenu || null);
 }
 
 /* The page as a stand-alone preview: links and files point at enzolhr.com, the page's own security rule is taken out

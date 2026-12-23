@@ -3,12 +3,14 @@
    content version. enzolhr.com's "Website content" workflow reads /api/site-content every 15 minutes, rebuilds the
    changed pages and commits them (tools/site-blocks.js there), so the site itself never depends on this server.
 
-   Blocks: announcement { text, link, link_text } · hero { kicker, headline, lead } · meta:<page path> { title, description } */
+   Blocks: announcement { text, link, link_text } · hero { kicker, headline, lead } · meta:<page path> { title, description }
+           menu { items: [{ label, link, hidden }], cta_text, cta_link, cta_off } · switches { hide: [home section ids] } */
 import { Bad, json, text, longText, auditStmt, can, need } from './lib.js';
 import { countedMainPath } from './visit-rules.js';
-import { renderPage, previewDocument, PREVIEW_HEADERS } from './site-render.js';
+import { renderPage, previewDocument, PREVIEW_HEADERS, HOME_SECTIONS, ownMenuParts } from './site-render.js';
 
 const SITE = 'https://enzolhr.com';
+const PARTIALS = 'https://raw.githubusercontent.com/HumayunTalib/enzo-platform/main/partials/';   // public repository
 let ready = false;
 export async function ensureSite(env) {
   if (ready) return;
@@ -42,13 +44,33 @@ export function cleanBlock(key, b) {
     if (lines.length > 3) throw new Bad(400, 'The headline can have up to 3 lines.');
     return { kicker: tooLong(one(b.kicker, 80), 80, 'The small line'), headline: tooLong(lines.join('\n'), 120, 'The headline'), lead: tooLong(one(b.lead, 400), 400, 'The paragraph') };
   }
+  if (key === 'menu') {
+    const items = (Array.isArray(b.items) ? b.items : []).map(i => ({ label: one(i && i.label, 30), link: one(i && i.link, 200), hidden: !!(i && i.hidden) })).filter(i => i.label || i.link);
+    const cta_off = !!b.cta_off, cta_text = cta_off ? '' : one(b.cta_text, 30), cta_link = cta_off ? '' : one(b.cta_link, 200);
+    if (!items.length && !cta_text && !cta_link) return { items: [], cta_text: '', cta_link: '', cta_off: false };   // the site's own menu
+    if (items.length > 8) throw new Bad(400, 'The menu can have up to 8 links.');
+    for (const i of items) {
+      if (!i.label || !i.link) throw new Bad(400, 'Every menu link needs its words and where it goes.');
+      tooLong(i.label, 30, 'A menu link');
+      if (!LINK.test(i.link)) throw new Bad(400, 'Menu links must be a page on the site, starting with /, or a full address starting with https://');
+    }
+    if (!items.some(i => !i.hidden)) throw new Bad(400, 'Show at least one menu link.');
+    if (!cta_off && (!cta_text || !cta_link)) throw new Bad(400, 'Give the header button its words and where it goes, or switch it off.');
+    if (cta_link && !LINK.test(cta_link)) throw new Bad(400, 'The button link must be a page on the site, starting with /, or a full address starting with https://');
+    return { items, cta_text, cta_link, cta_off };
+  }
+  if (key === 'switches') {
+    const hide = Array.isArray(b.hide) ? b.hide.map(String) : [];
+    if (hide.some(x => !HOME_SECTIONS.includes(x))) throw new Bad(400, 'Unknown part of the home page.');
+    return { hide: HOME_SECTIONS.filter(x => hide.includes(x)) };
+  }
   if (key.startsWith('meta:')) {
     if (!countedMainPath(key.slice(5))) throw new Bad(400, 'Choose a page of enzolhr.com.');
     return { title: tooLong(one(b.title, 70), 70, 'The title'), description: tooLong(one(b.description, 170), 170, 'The description') };
   }
   throw new Bad(400, 'Unknown part of the site.');
 }
-const isEmpty = body => !Object.values(body).some(Boolean);
+const isEmpty = body => !Object.values(body).some(v => Array.isArray(v) ? v.length : Boolean(v));
 
 async function state(env) {
   const rows = (await env.DB.prepare("SELECT id, block_key, body_json, status, author, created_at, published_at, published_by FROM site_revisions WHERE status IN ('draft', 'published') ORDER BY id").all()).results;
@@ -85,14 +107,21 @@ export async function siteApi(req, env, route, m, user, body) {
     const p = q.get('path') || '/', mode = q.get('mode') === 'live' ? 'live' : 'draft';
     if (!countedMainPath(p)) throw new Bad(400, 'Choose a page of enzolhr.com.');
     const [{ blocks: B }, page, orig] = await Promise.all([state(env), getSite(p), getSite('/content/site-originals.json').then(JSON.parse).catch(() => ({}))]);
+    // going back to the site's own menu: take it from the site's partials, as the build does
+    let ownMenu = null;
+    if (mode === 'draft' && B.menu && B.menu.draft && isEmpty(B.menu.draft.body) && B.menu.published && !isEmpty(B.menu.published.body)) {
+      const depth = (p.endsWith('/') ? p.slice(1) + 'index.html' : p.slice(1)).split('/').length - 1;
+      ownMenu = await Promise.all(['header', 'mobile-nav'].map(n => fetch(PARTIALS + n + '.html', { cf: { cacheTtl: 0 } }).then(r => r.ok ? r.text() : '')))
+        .then(([h, mo]) => ownMenuParts(h, mo, '../'.repeat(depth))).catch(() => null);
+    }
     const use = {}, drafts = [];
     for (const [k, b] of Object.entries(B)) {
       const pick = mode === 'draft' && b.draft ? b.draft : b.published;
-      if (mode === 'draft' && b.draft && (k === 'announcement' || k === 'hero' || k === 'meta:' + p)) drafts.push(k);
+      if (mode === 'draft' && b.draft && (k === 'announcement' || k === 'menu' || k === 'meta:' + p || (p === '/' && (k === 'hero' || k === 'switches')))) drafts.push(k);
       if (pick && !isEmpty(pick.body)) use[k] = pick.body;
     }
     const label = mode === 'live' ? 'Preview of enzolhr.com' + p + ' as it is live now' : drafts.length ? 'Preview with your drafts. Visitors don’t see this until it is published.' : 'Preview: no drafts on this page, so this is what visitors see';
-    return new Response(previewDocument(renderPage(page, p, use, orig), p, label), { headers: PREVIEW_HEADERS });
+    return new Response(previewDocument(renderPage(page, p, use, orig, ownMenu), p, label), { headers: PREVIEW_HEADERS });
   }
   if (route === '/site' && m === 'GET') {
     const s = await state(env);
@@ -109,6 +138,18 @@ export async function siteApi(req, env, route, m, user, body) {
     if (!countedMainPath(p)) throw new Bad(400, 'Choose a page of enzolhr.com.');
     const h = await getSite(p);
     const out = { path: p, title: decode((h.match(/<title>([\s\S]*?)<\/title>/) || [])[1]), description: decode((h.match(/<meta name="description" content="([^"]*)">/) || [])[1]) };
+    const mm = h.match(/<!--#menu-->([\s\S]*?)<!--\/#menu-->/), cm = h.match(/<!--#menu-cta-->([\s\S]*?)<!--\/#menu-cta-->/);
+    if (mm) {
+      const abs = href => { try { const u = new URL(href, SITE + p); return u.origin === SITE ? u.pathname.replace(/index\.html$/, '') : u.href; } catch (e) { return href; } };
+      out.menu = [...mm[1].matchAll(/<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(x => ({ label: decode(x[2]), link: abs(x[1].replace(/&amp;/g, '&')), hidden: false }));
+      const c = cm && cm[1].match(/<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/);
+      out.cta = c ? { text: decode(c[2]), link: abs(c[1].replace(/&amp;/g, '&')), off: false } : { text: '', link: '', off: !!cm };
+    }
+    if (p === '/') out.sections = HOME_SECTIONS.map(id => {
+      const sec = h.match(new RegExp('<section[^>]*id="' + id + '"[^>]*aria-labelledby="([^"]+)"'));
+      const t = sec && h.match(new RegExp('id="' + sec[1] + '"[^>]*>([\\s\\S]*?)</h[1-6]>'));
+      return sec ? { id, title: t ? decode(t[1]) : id } : null;
+    }).filter(Boolean);   // only sections the page has
     if (p === '/') for (const k of ['kicker', 'headline', 'lead']) {
       const mm = h.match(new RegExp('<!--#hero-' + k + '-->([\\s\\S]*?)<!--/#hero-' + k + '-->'));
       out['hero_' + k] = mm ? (k === 'headline' ? [...mm[1].matchAll(/<span class="hx-l">([\s\S]*?)<\/span>/g)].map(x => decode(x[1])).join('\n') || decode(mm[1]) : decode(mm[1])) : '';

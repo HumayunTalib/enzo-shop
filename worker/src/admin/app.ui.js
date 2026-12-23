@@ -786,6 +786,22 @@
         field('Small line above the headline', 'kicker', h.kicker, 'maxlength="80"') +
         area('Headline', 'headline', h.headline, 'maxlength="120" rows="3"', 'Up to 3 lines; each line starts on its own row on large screens.') +
         area('Paragraph under the headline', 'lead', h.lead, 'maxlength="400" rows="4"') + buttons('hero') + '</form>';
+      // menu: the top menu and the phone menu on every page, and the header button
+      var mv = val('menu'), ownMenu = !mv || !mv.items.length;
+      var mItems = ownMenu ? (home.menu || []) : mv.items;
+      var mCta = ownMenu ? (home.cta || { text: '', link: '', off: false }) : { text: mv.cta_text, link: mv.cta_link, off: mv.cta_off };
+      html += '<form class="card" data-key="menu"><h3>Menu</h3>' + state('menu') +
+        '<p class="muted small">The links at the top of every page and in the phone menu. Up to 8. Use the arrows to change the order; untick Show to keep a link without showing it.</p>' +
+        '<div class="menu-rows"></div><p><button type="button" class="ghost small" id="menu-add">' + icon('plus') + 'Add a link</button></p>' +
+        '<h4 style="margin-top:14px">Header button</h4><div class="row2">' + field('Button words', 'cta_text', mCta.text, 'maxlength="30"') + field('Where it goes', 'cta_link', mCta.link, 'maxlength="200" placeholder="/quote/"') + '</div>' +
+        '<label class="check"><input type="checkbox" name="cta_off"' + (mCta.off ? ' checked' : '') + '> No header button</label>' +
+        buttons('menu') + (pub && !ownMenu ? '<p class="small" style="margin-top:6px"><button type="button" class="ghost small" id="menu-own">Go back to the site’s own menu</button></p>' : '') + '</form>';
+      // home page sections on/off
+      var sw = val('switches') || { hide: [] }, secs = home.sections || [];
+      html += '<form class="card" data-key="switches"><h3>Home page sections</h3>' + state('switches') +
+        '<p class="muted small">Switch a section off to hide it from visitors. Its content stays on the page, so switching it back on brings it back as it was.</p>' +
+        (secs.length ? secs.map(function (x) { return '<label class="check"><input type="checkbox" data-sec="' + esc(x.id) + '"' + (sw.hide.indexOf(x.id) < 0 ? ' checked' : '') + '> ' + esc(x.title) + '</label>'; }).join('') : '<p class="muted">enzolhr.com didn’t answer, so the sections can’t be listed just now.</p>') +
+        buttons('switches') + '</form>';
       // page titles and descriptions
       var metas = Object.keys(B).filter(function (k) { return k.indexOf('meta:') === 0 && ((B[k].published && (B[k].published.body.title || B[k].published.body.description)) || B[k].draft); });
       html += '<div class="card flush"><div class="card-h"><h3>Page titles and descriptions</h3><button class="ghost small" id="meta-add">Change a page</button></div>' +
@@ -797,8 +813,10 @@
       // history
       html += '<div class="card flush"><div class="card-h"><h3>Published versions</h3></div>' + (hist.length ? '<div class="tbl"><table><thead><tr><th>When</th><th>Part</th><th>Content</th><th></th></tr></thead><tbody>' + hist.map(function (x) {
         var live = B[x.block_key] && B[x.block_key].published && JSON.stringify(B[x.block_key].published.body) === JSON.stringify(x.body);
-        var label = x.block_key === 'announcement' ? 'Announcement bar' : x.block_key === 'hero' ? 'Home page banner' : 'Page ' + x.block_key.slice(5);
-        var summary = Object.keys(x.body).map(function (k) { return x.body[k]; }).filter(Boolean).join(' · ') || '(removed)';
+        var label = x.block_key === 'announcement' ? 'Announcement bar' : x.block_key === 'hero' ? 'Home page banner' : x.block_key === 'menu' ? 'Menu' : x.block_key === 'switches' ? 'Home page sections' : 'Page ' + x.block_key.slice(5);
+        var summary = x.block_key === 'menu' ? (x.body.items.length ? x.body.items.filter(function (i) { return !i.hidden; }).map(function (i) { return i.label; }).join(' · ') + ' · button: ' + (x.body.cta_off ? 'off' : x.body.cta_text) : '(the site’s own menu)')
+          : x.block_key === 'switches' ? (x.body.hide.length ? 'Switched off: ' + x.body.hide.join(', ') : '(all shown)')
+          : Object.keys(x.body).map(function (k) { return x.body[k]; }).filter(Boolean).join(' · ') || '(removed)';
         return '<tr><td class="nowrap">' + when(x.at) + '<span class="sub">' + esc(x.user) + (x.rollback_of ? ' · put back' : '') + '</span></td><td>' + esc(label) + '</td><td class="small">' + esc(summary.slice(0, 160)) + '</td><td class="nowrap">' + (live ? '<span class="tag good">Live</span>' : pub ? '<button class="ghost small" data-rb="' + x.id + '">Put this back</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="muted" style="padding:0 20px 16px">Nothing published yet.</p>') + '</div>';
       view.innerHTML = html;
@@ -812,10 +830,33 @@
         var actBtn = 'draft';
         $$('button[data-act]', f).forEach(function (b) { b.onclick = function () { actBtn = b.getAttribute('data-act'); }; });
         bind(f, function (v) {
-          var key = f.getAttribute('data-key'), body = key === 'hero' ? { kicker: v.kicker, headline: v.headline, lead: v.lead } : { text: v.text, link: v.link, link_text: v.link_text };
+          var key = f.getAttribute('data-key'), body = key === 'hero' ? { kicker: v.kicker, headline: v.headline, lead: v.lead }
+            : key === 'menu' ? { items: $$('.menu-row', f).map(function (r) { return { label: $('[data-f=label]', r).value, link: $('[data-f=link]', r).value, hidden: !$('[data-f=show]', r).checked }; }), cta_text: v.cta_text, cta_link: v.cta_link, cta_off: !!v.cta_off }
+            : key === 'switches' ? { hide: $$('[data-sec]', f).filter(function (c) { return !c.checked; }).map(function (c) { return c.getAttribute('data-sec'); }) }
+            : { text: v.text, link: v.link, link_text: v.link_text };
           return api(actBtn === 'publish' ? '/site/publish' : '/site/draft', { method: actBtn === 'publish' ? 'POST' : 'PUT', body: { key: key, body: body } });
         }, function () { toast(actBtn === 'publish' ? 'Published. enzolhr.com shows it within about 15 minutes.' : 'Draft saved. Visitors don’t see it yet. Preview a page to see it in place.', 'ok'); route(); });
       });
+      var rowsBox = $('.menu-rows');
+      var row = function (i) {
+        return '<div class="menu-row row3" style="align-items:end">' + field('Link words', '', i.label, 'maxlength="30" data-f="label"') + field('Where it goes', '', i.link, 'maxlength="200" data-f="link" placeholder="/products/"') +
+          '<div class="tools" style="margin-bottom:12px"><label class="check" style="margin:0"><input type="checkbox" data-f="show"' + (i.hidden ? '' : ' checked') + '> Show</label>' +
+          '<button type="button" class="ghost small" data-mv="-1" aria-label="Move up">↑</button><button type="button" class="ghost small" data-mv="1" aria-label="Move down">↓</button><button type="button" class="ghost small" data-rm aria-label="Remove">✕</button></div></div>';
+      };
+      var wireRows = function () {
+        $$('.menu-row', rowsBox).forEach(function (r) {
+          $$('[data-mv]', r).forEach(function (b) { b.onclick = function () { var d = Number(b.getAttribute('data-mv')), sib = d < 0 ? r.previousElementSibling : r.nextElementSibling; if (sib) rowsBox.insertBefore(d < 0 ? r : sib, d < 0 ? sib : r); }; });
+          $('[data-rm]', r).onclick = function () { r.remove(); $('#menu-add').disabled = false; };
+        });
+        $('#menu-add').disabled = $$('.menu-row', rowsBox).length >= 8;
+      };
+      rowsBox.innerHTML = mItems.map(row).join(''); wireRows();
+      $('#menu-add').onclick = function () { rowsBox.insertAdjacentHTML('beforeend', row({ label: '', link: '', hidden: false })); wireRows(); };
+      if ($('#menu-own')) $('#menu-own').onclick = function () {
+        ask('Go back to the site’s own menu?', 'The menu and header button go back to what the site had before; enzolhr.com shows it within about 15 minutes. This version stays in the list below.', 'Go back', function () {
+          return api('/site/publish', { method: 'POST', body: { key: 'menu', body: { items: [], cta_text: '', cta_link: '', cta_off: false } } });
+        }).then(function (v) { if (v) { toast('Done. enzolhr.com shows its own menu within about 15 minutes.', 'ok'); route(); } });
+      };
       $$('[data-discard]').forEach(function (b) { b.onclick = function () { var key = b.getAttribute('data-discard'); ask('Discard this draft?', 'The live version stays as it is.', 'Discard draft', function () { return api('/site/discard', { method: 'POST', body: { key: key } }); }).then(function (v) { if (v) route(); }); }; });
       $$('[data-rb]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-rb'); ask('Put this version back?', 'It becomes the live version again; enzolhr.com shows it within about 15 minutes. The current version stays in this list.', 'Put back', function () { return api('/site/rollback', { method: 'POST', body: { publish_id: Number(id) } }); }, false).then(function (v) { if (v) { toast('Put back. enzolhr.com shows it within about 15 minutes.', 'ok'); route(); } }); }; });
 
