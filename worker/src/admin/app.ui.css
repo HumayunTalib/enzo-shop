@@ -406,3 +406,21 @@ a.hrow:hover span:first-child { text-decoration: underline; }
 .suite-live { margin: 0 0 12px; padding: 0 4px; }
 .suite-live a { display: inline; padding: 0; color: var(--side-t); font-size: 12px; text-decoration: underline; }
 .suite-live a:hover { background: none; }
+
+/* Stock count: big, plain controls */
+.stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.stock-card { margin: 0; }
+.stock-card.dirty { box-shadow: 0 0 0 2px var(--blue); }
+.stock-h { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.stock-h img { border-radius: 8px; object-fit: cover; }
+.stock-h h3 { margin: 0; font-size: 17px; }
+.swatch.big { width: 44px; height: 44px; border-radius: 8px; display: inline-block; flex: none; }
+.stock-t { width: 100%; border-collapse: collapse; }
+.stock-t th, .stock-t td { padding: 6px 4px; text-align: left; vertical-align: middle; }
+.stock-t thead th { font-size: 12px; color: var(--mute); font-weight: 600; }
+.stock-t tbody th { font-size: 14px; }
+.stock-t input { width: 100%; min-width: 60px; font-size: 18px; padding: 8px; text-align: center; }
+.step { display: flex; align-items: center; gap: 4px; }
+.step button { min-width: 40px; height: 42px; font-size: 20px; padding: 0; }
+.step input { width: 64px; }
+.big-btn { width: 100%; margin-top: 8px; padding: 12px; font-size: 16px; }

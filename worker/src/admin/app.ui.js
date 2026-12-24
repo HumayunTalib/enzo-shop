@@ -281,7 +281,7 @@
     ['Overview', [['', 'Today', 'home', 'dashboard'], ['notifications', 'Notifications', 'bell', 'dashboard', 'n-notes']]],
     ['Sales & Till', [['pos', 'New sale', 'wallet', 'pos'], ['pos-day', 'Today’s sales & refunds', 'list', 'pos'], ['shifts', 'Shifts', 'box', 'pos'], ['pos-admin', 'Till dashboard', 'chart', 'pos.report'],
       ['bespoke', 'Bespoke orders', 'scissors', 'bespoke'], ['orders', 'Online orders', 'bag', 'orders', 'n-orders'], ['enquiries', 'Enquiries', 'chat', 'enquiries', 'n-enq'], ['finance', 'Finance', 'card', 'finance']]],
-    ['Inventory', [['cuts', 'Metre stock & cuts', 'layers', 'inventory'], ['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Stock adjustments', 'box', 'inventory']]],
+    ['Inventory', [['stock', 'Stock count', 'box', 'inventory'], ['cuts', 'Metre stock & cuts', 'layers', 'inventory'], ['products', 'Fabrics', 'tag', 'products'], ['inventory', 'Stock adjustments', 'box', 'inventory']]],
     ['Customers', [['customers', 'Customers', 'users', 'customers'], ['accounts', 'Customer accounts', 'id', 'accounts'], ['membership', 'Membership', 'star', 'accounts']]],
     ['Storefront / CMS', [['content', 'Homepage, slides & sections', 'layout', 'content'], ['discounts', 'Discount codes', 'percent', 'discounts'], ['delivery', 'Delivery & payment', 'truck', 'settings'],
       ['tailoring', 'Tailoring settings', 'ruler', 'bespoke.config'], ['website', 'enzolhr.com content', 'layout', 'site.content|site.publish']]],
@@ -561,6 +561,57 @@
       return new Promise(function (ok, no) { c.toBlob(function (b) { b && b.type === 'image/webp' ? ok(b) : no(new Error('This browser cannot make WebP photos. Use Chrome or Edge.')); }, 'image/webp', 0.82); });
     });
   }
+
+  /* ================= STOCK COUNT: the simple stock screen =================
+     One card per colour: A quality, B quality and defective, each as 4 m pieces and loose metres. Type what is on the
+     shelf and press Save. A quality is what the shop and the till sell. */
+  pages.stock = function (arg, qs) {
+    return api('/stock-sheet').then(function (d) {
+      var q = (qs.get('q') || '').toLowerCase();
+      var GR = [['A', 'A quality', 'Sold in the shop and at the till'], ['B', 'B quality', 'Kept separate, not sold online'], ['D', 'Defective', 'Damaged or faulty']];
+      var row = function (c, g) {
+        var v = c[g[0]];
+        return '<tr data-g="' + g[0] + '"><th scope="row"><b>' + g[1] + '</b><span class="sub">' + g[2] + '</span></th>' +
+          '<td><div class="step"><button type="button" class="ghost" data-step="-1" aria-label="One piece less">−</button>' +
+          '<input data-f="cuts" inputmode="numeric" value="' + v.cuts + '" aria-label="' + g[1] + ', ' + c.piece_m + ' m pieces">' +
+          '<button type="button" class="ghost" data-step="1" aria-label="One piece more">+</button></div></td>' +
+          '<td><input data-f="loose" inputmode="decimal" value="' + v.loose + '" aria-label="' + g[1] + ', loose fabric in metres"></td></tr>';
+      };
+      var card = function (c) {
+        return '<form class="card stock-card" data-id="' + c.id + '" data-name="' + esc((c.title + ' ' + c.code).toLowerCase()) + '">' +
+          '<div class="stock-h">' + (c.photo ? '<img src="' + esc(c.photo) + '" alt="" width="44" height="44">' : '<i class="swatch big" style="background:' + esc(c.hex) + '"></i>') +
+          '<div><h3>' + esc(c.colour || c.title) + '</h3><span class="sub">' + esc(c.code) + (c.status === 'draft' ? ' · hidden from the shop until it has a photo' : '') + (c.updated ? ' · counted ' + ago(c.updated) : '') + '</span></div></div>' +
+          '<table class="stock-t"><thead><tr><th></th><th>' + c.piece_m + ' m pieces</th><th>Loose fabric (metres)</th></tr></thead><tbody>' + GR.map(function (g) { return row(c, g); }).join('') + '</tbody></table>' +
+          '<p class="err" role="alert"></p><button class="blue big-btn">Save ' + esc(c.colour || c.title) + '</button></form>';
+      };
+      var arts = d.articles.map(function (a) {
+        var cols = a.colours.filter(function (c) { return !q || (c.title + ' ' + c.code).toLowerCase().indexOf(q) >= 0; });
+        return cols.length || !q ? section(esc(a.article) + ' <span class="muted small">' + a.colours.length + (a.colours.length === 1 ? ' colour' : ' colours') + '</span>', d.can_add ? '<button type="button" class="ghost small" data-addc="' + a.colours[0].id + '" data-art="' + esc(a.article) + '">' + icon('plus') + 'Add a colour</button>' : '') +
+          '<div class="stock-grid">' + cols.map(card).join('') + '</div>' : '';
+      }).join('');
+      view.innerHTML = head('Stock count', 'Type what is on the shelf for each colour, then press Save. A quality is what the shop and the till sell. Loose fabric takes decimals, like 2.5 or .78.') +
+        '<form class="tools" id="stock-q"><input class="search" name="q" value="' + esc(q) + '" placeholder="Find a colour or code" aria-label="Find a colour"><button class="ghost">Find</button>' + (q ? '<a class="btn ghost" href="#/stock">Show all</a>' : '') + '</form>' +
+        (arts || '<div class="card">' + empty('No fabrics yet', 'Add a fabric under Fabrics first.', 'box') + '</div>');
+      $('#stock-q').onsubmit = function (e) { e.preventDefault(); location.hash = '#/stock' + (e.target.q.value.trim() ? '?q=' + encodeURIComponent(e.target.q.value.trim()) : ''); };
+      $$('.stock-card').forEach(function (f) {
+        $$('[data-step]', f).forEach(function (b) { b.onclick = function () { var i = $('[data-f=cuts]', b.parentNode), n = (parseInt(i.value, 10) || 0) + Number(b.getAttribute('data-step')); i.value = Math.max(0, n); f.classList.add('dirty'); }; });
+        $$('input', f).forEach(function (i) { i.oninput = function () { f.classList.add('dirty'); }; i.onfocus = function () { if (i.value === '0') i.select(); }; });
+        bind(f, function () {
+          var body = {}; $$('tr[data-g]', f).forEach(function (r) { body[r.getAttribute('data-g')] = { cuts: $('[data-f=cuts]', r).value, loose: $('[data-f=loose]', r).value }; });
+          return api('/stock-sheet/' + f.getAttribute('data-id'), { method: 'PUT', body: body });
+        }, function (r) {
+          ['A', 'B', 'D'].forEach(function (g) { var tr = $('tr[data-g=' + g + ']', f); $('[data-f=cuts]', tr).value = r[g].cuts; $('[data-f=loose]', tr).value = r[g].loose; });
+          f.classList.remove('dirty'); var b = $('.big-btn', f), t = b.textContent; b.textContent = 'Saved ✓'; setTimeout(function () { b.textContent = t; }, 2500); toast('Saved.', 'ok');
+        });
+      });
+      $$('[data-addc]').forEach(function (b) { b.onclick = function () {
+        act('Add a colour to ' + esc(b.getAttribute('data-art')), field('Colour name', 'colour', '', 'required maxlength="40" placeholder="e.g. Bottle green"') + '<label>Colour<input type="color" name="hex" value="#1E3585"></label>' +
+          '<p class="muted small">It copies this fabric’s price and details. It stays hidden from the shop until you add its photo under Fabrics.</p>', 'Add colour', function (v) {
+          return api('/stock-sheet/colour', { method: 'POST', body: { base_id: b.getAttribute('data-addc'), colour: v.colour, hex: v.hex } }).then(function (r) { toast(r.title + ' added. Count its stock below.', 'ok'); route(); });
+        });
+      }; });
+    });
+  };
 
   /* ================= INVENTORY ================= */
   var KIND = { opening: 'Opening balance', receive: 'Received', sale: 'Sold', release: 'Returned from order', damage: 'Damaged', wastage: 'Wastage', adjust: 'Adjustment', return: 'Customer return', transfer: 'Moved' };
@@ -1490,7 +1541,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { pos: 'New sale', 'pos-day': 'Today’s sales & refunds', 'pos-admin': 'Till dashboard', shifts: 'Shifts', 'till-settings': 'Till PIN', 'site-preview': 'Preview enzolhr.com', cuts: 'Metre stock & cuts', '': 'Today', analytics: 'Sales analytics', visitors: 'Visitors', website: 'enzolhr.com content', accounts: 'Customer accounts', membership: 'Membership', bespoke: 'Bespoke orders', tailoring: 'Tailoring settings', security: 'Security', system: 'Firebase & integrations', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Online orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Stock adjustments', discounts: 'Discount codes', content: 'Homepage, slides & sections', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
+  var TITLES = { pos: 'New sale', 'pos-day': 'Today’s sales & refunds', 'pos-admin': 'Till dashboard', shifts: 'Shifts', 'till-settings': 'Till PIN', stock: 'Stock count', 'site-preview': 'Preview enzolhr.com', cuts: 'Metre stock & cuts', '': 'Today', analytics: 'Sales analytics', visitors: 'Visitors', website: 'enzolhr.com content', accounts: 'Customer accounts', membership: 'Membership', bespoke: 'Bespoke orders', tailoring: 'Tailoring settings', security: 'Security', system: 'Firebase & integrations', signin: 'Sign-in security', notifications: 'Notifications', orders: 'Online orders', customers: 'Customers', enquiries: 'Enquiries', finance: 'Finance', products: 'Fabrics', inventory: 'Stock adjustments', discounts: 'Discount codes', content: 'Homepage, slides & sections', delivery: 'Delivery & payment', users: 'Staff & roles', audit: 'Audit log' };
   /* Today: the counter (shift and drawer) and today's visitors, above the sales figures */
   var overview = pages[''];
   pages[''] = function (arg, qs) {

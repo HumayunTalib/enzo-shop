@@ -10,6 +10,7 @@ import { posApi } from './pos.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { twoStepOn, newTicket, useTicket, twoStepApi } from './twostep.js';
+import { stockSheetApi } from './stock-sheet.js';
 import { siteApi, siteContent } from './site.js';
 import { logVisit } from './visitors.js';
 import { countedPath, countedMainPath, SITES, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
@@ -221,6 +222,8 @@ async function adminRoute(req, env, path) {
   if (site) return site;
   const hq = await hqApi(req, env, route, m, user);
   if (hq) return hq;
+  const sheet = await stockSheetApi(req, env, route, m, user);
+  if (sheet) return sheet;
   const pos = await posApi(req, env, route, m, user);
   if (pos) return pos;
   return adminApi(req, env, route, m, user);
