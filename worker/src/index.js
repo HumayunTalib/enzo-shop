@@ -299,10 +299,32 @@ async function reportError(env, path, e) {
   } catch (x) { /* never let the alert make things worse */ }
 }
 
+/* One-time stock clear the owner asked for on 24 Dec 2026 (backup in the project files, and every quantity is logged
+   in stock_moves). Runs once, on the first request after this deploy; a settings row marks it done. */
+let stockCleared = false;
+async function clearStockOnce(env) {
+  if (stockCleared || env.SKIP_ONE_TIME) return;
+  if (await env.DB.prepare("SELECT 1 FROM settings WHERE key = 'stock_cleared_20261224'").first()) { stockCleared = true; return; }
+  const note = "Cleared all stock on the owner's instruction, 24 Dec (backup kept)", rest = "ROUND(p.stock_m - COALESCE((SELECT SUM(t.metres_left) FROM thaans t WHERE t.product_id = p.id), 0), 2)";
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO settings (key, value) VALUES ('stock_cleared_20261224', ?)").bind(JSON.stringify({ at: new Date().toISOString() })),   // a second run fails here, so nothing is done twice
+      env.DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, note, user) SELECT product_id, id, 'adjust', 'metre', -metres_left, ?, 'owner' FROM thaans WHERE metres_left > 0").bind(note),
+      env.DB.prepare(`INSERT INTO stock_moves (product_id, kind, unit, qty, note, user) SELECT p.id, 'adjust', 'metre', -${rest}, ?, 'owner' FROM products p WHERE ${rest} > 0`).bind(note),
+      env.DB.prepare("INSERT INTO stock_moves (product_id, kind, unit, qty, note, user) SELECT id, 'adjust', 'piece', -stock, ?, 'owner' FROM products WHERE stock > 0").bind(note),
+      env.DB.prepare('UPDATE thaans SET metres_left = 0 WHERE metres_left > 0'),
+      env.DB.prepare("UPDATE products SET stock = 0, stock_m = 0, updated_at = datetime('now') WHERE stock > 0 OR stock_m > 0"),
+      auditStmt(env, 'owner', 'Cleared all stock', 'inventory', '', note)
+    ]);
+  } catch (e) { if (!/UNIQUE|constraint/i.test(e.message)) throw e; }
+  stockCleared = true;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
     try {
+      await clearStockOnce(env);
       // enzolhr.com reaches this server only for its visit counter; anything else there is GitHub Pages' to answer
       if (SITES[url.hostname] === 'main') return path === '/api/hit' ? await hit(req, env, 'main') : await fetch(req);
       if (path === ADMIN || path.startsWith(ADMIN + '/')) return await adminRoute(req, env, path);

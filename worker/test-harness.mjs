@@ -30,7 +30,7 @@ const stmt = (sql, args = []) => ({
   _x: () => ({ results: db.prepare(sql).all(...args) })
 });
 const DB = { prepare: sql => stmt(sql), batch: async list => { db.exec('BEGIN'); try { const r = list.map(s => s._x()); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
-export const env = { DB, ADMIN_PASSWORD: 'owner-test-password-123' };
+export const env = { DB, ADMIN_PASSWORD: 'owner-test-password-123', SKIP_ONE_TIME: true };
 
 export const worker = (await import('./src/index.js')).default;
 const ORIGIN = 'https://shop.enzolhr.com', A = ORIGIN + '/secure-admin-portal/api';
