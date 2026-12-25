@@ -47,7 +47,9 @@ q = await quote(env, { items: [{ slug: 'moses-navy', unit: 'piece', qty: 1 }] })
 ok(q.unavailable.length === 1, 'online: whole pieces are no longer sold', q);
 let st = await (await worker.fetch(new Request('https://shop.enzolhr.com/api/stock'), env)).json();
 const ayr = st.find(s => s.slug === 'ayrish-navy');
-ok(ayr.unit === 'metre' && ayr.max_m === 4 && ayr.cuts['4'] === 3569 && ayr.cuts['5'] === 4461 && ayr.status === 'available', 'shop page gets the cuts, their prices and 4 m left', ayr);
+ok(ayr.unit === 'metre' && ayr.max_m === 4 && !ayr.cuts && ayr.price === 892 && ayr.price_per_m === 892.25 && ayr.piece_price === 3569 && ayr.status === 'available', 'metres only: shop page gets PKR 892 a metre and 4 m left, no set cuts', ayr);
+q = await quote(env, { items: [{ slug: 'ayrish-navy', unit: 'metre', qty: '2.5' }, { slug: 'ayrish-navy', unit: 'metre', qty: '1' }] });
+ok(q.lines.length === 1 && q.lines[0].qty === 3.5 && q.lines[0].line_total === 3123 && !q.unavailable.length, 'online: 2.5 m + 1 m of one shade sell as 3.5 m for PKR 3,123', q);
 
 console.log('\nThe till');
 const id = P('moses-navy').id, u1 = uuid();
@@ -79,7 +81,7 @@ ok([a.status, b.status].filter(s => s === 200).length <= 1 && P('moses-navy').st
 console.log('\nRemnants');
 db.prepare('UPDATE products SET stock_m = 3.22 WHERE id = ?').run(id);
 st = await (await worker.fetch(new Request('https://shop.enzolhr.com/api/stock'), env)).json();
-ok(st.find(s => s.slug === 'moses-navy').status === 'remnant', 'under 4 m left: a remnant, no cuts online', st.find(s => s.slug === 'moses-navy'));
+ok(st.find(s => s.slug === 'moses-navy').status === 'available', 'metres only: 3.22 m left is still on sale online', st.find(s => s.slug === 'moses-navy'));
 r = await call('GET', '/pos/stock', undefined, owner);
 const sh = r.d.shades.find(s => s.id === id);
 ok(sh.remnant && sh.cuts.every(c => !c.ok), 'the till shows it as a remnant and switches its cuts off', sh);

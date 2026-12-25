@@ -148,13 +148,13 @@
         if (p.pieces != null) $$('[data-pieces]').forEach(function (e) { e.textContent = fmtM(p.max_m); });
         return;
       }
-      var byMetre = live && p.price_per_m && p.max_m >= 1, piece = p.status === 'available' && (!live || p.max > 0);
+      var byMetre = live && p.price_per_m && p.max_m >= (p.m_min || 1), piece = p.status === 'available' && (!live || p.max > 0);
       add.disabled = !piece && !byMetre; add.textContent = add.disabled ? LABEL[p.status] : 'Add to bag';
       var mk = $('.make'); if (mk && !piece) { mk.hidden = true; $$('a[data-go]').forEach(function (a) { a.remove(); }); var pc = $('input[name="make"][value="piece"]'); if (pc) pc.checked = true; }
-      $$('[data-bsp-total="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price + Number(e.getAttribute('data-tail'))); });
+      $$('[data-bsp-total="' + p.slug + '"]').forEach(function (e) { e.textContent = money((p.piece_price || p.price) + Number(e.getAttribute('data-tail'))); });
       if (byMetre && !$('#metres')) {
         add.insertAdjacentHTML('beforebegin', '<fieldset class="units"><legend>How would you like to buy it?</legend>' + (piece ? '<label><input type="radio" name="unit" value="piece" checked> Whole piece, ' + money(p.price) + '</label>' : '') +
-          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(p.price_per_m) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>How many metres? <span class="muted">(' + fmtM(p.max_m) + ' in stock, cut ' + stepWords(p.m_step || 0.5) + ')</span><input id="metres" type="text" inputmode="decimal" autocomplete="off" data-min="' + (p.m_min || 1) + '" data-max="' + p.max_m + '" data-step="' + (p.m_step || 0.5) + '" value="' + Math.min(2.5, p.max_m) + '"></label></fieldset>');
+          '<label><input type="radio" name="unit" value="metre"' + (piece ? '' : ' checked') + '> By the metre, ' + money(Math.round(p.price_per_m)) + ' a metre</label><label id="metres-wrap"' + (piece ? ' hidden' : '') + '>How many metres? <span class="muted">(' + fmtM(p.max_m) + ' in stock, cut ' + stepWords(p.m_step || 0.5) + ')</span><input id="metres" type="text" inputmode="decimal" autocomplete="off" data-min="' + (p.m_min || 1) + '" data-max="' + p.max_m + '" data-step="' + (p.m_step || 0.5) + '" value="' + Math.min(2.5, p.max_m) + '"></label></fieldset>');
         add.textContent = 'Add to bag';
       }
       if (p.pieces != null) $$('[data-pieces]').forEach(function (e) { e.textContent = p.pieces + (p.pieces === 1 ? ' piece' : ' pieces'); });

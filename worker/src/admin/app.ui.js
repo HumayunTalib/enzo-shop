@@ -569,8 +569,10 @@
     return api('/stock-sheet').then(function (d) {
       var q = (qs.get('q') || '').toLowerCase();
       var GR = [['A', 'A quality', 'Sold in the shop and at the till'], ['B', 'B quality', 'Kept separate, not sold online'], ['D', 'Defective', 'Damaged or faulty']];
+      var MO = d.metre_mode;   // metres only (Dec 25): one box per quality, in metres
       var row = function (c, g) {
         var v = c[g[0]];
+        if (MO) return '<tr data-g="' + g[0] + '"><th scope="row"><b>' + g[1] + '</b><span class="sub">' + g[2] + '</span></th><td><input data-f="cuts" type="hidden" value="0"><input data-f="loose" inputmode="decimal" value="' + v.loose + '" aria-label="' + g[1] + ' in metres"></td></tr>';
         return '<tr data-g="' + g[0] + '"><th scope="row"><b>' + g[1] + '</b><span class="sub">' + g[2] + '</span></th>' +
           '<td><div class="step"><button type="button" class="ghost" data-step="-1" aria-label="One piece less">−</button>' +
           '<input data-f="cuts" inputmode="numeric" value="' + v.cuts + '" aria-label="' + g[1] + ', ' + c.piece_m + ' m pieces">' +
@@ -581,7 +583,7 @@
         return '<form class="card stock-card" data-id="' + c.id + '" data-name="' + esc((c.title + ' ' + c.code).toLowerCase()) + '">' +
           '<div class="stock-h">' + (c.photo ? '<img src="' + esc(c.photo) + '" alt="" width="44" height="44">' : '<i class="swatch big" style="background:' + esc(c.hex) + '"></i>') +
           '<div><h3>' + esc(c.colour || c.title) + '</h3><span class="sub">' + esc(c.code) + (c.status === 'draft' ? ' · hidden from the shop until it has a photo' : '') + (c.updated ? ' · counted ' + ago(c.updated) : '') + '</span></div></div>' +
-          '<table class="stock-t"><thead><tr><th></th><th>' + c.piece_m + ' m pieces</th><th>Loose fabric (metres)</th></tr></thead><tbody>' + GR.map(function (g) { return row(c, g); }).join('') + '</tbody></table>' +
+          '<table class="stock-t"><thead><tr><th></th>' + (MO ? '<th>Metres</th>' : '<th>' + c.piece_m + ' m pieces</th><th>Loose fabric (metres)</th>') + '</tr></thead><tbody>' + GR.map(function (g) { return row(c, g); }).join('') + '</tbody></table>' +
           '<p class="err" role="alert"></p><button class="blue big-btn">Save ' + esc(c.colour || c.title) + '</button></form>';
       };
       var arts = d.articles.map(function (a) {
@@ -589,7 +591,7 @@
         return cols.length || !q ? section(esc(a.article) + ' <span class="muted small">' + a.colours.length + (a.colours.length === 1 ? ' colour' : ' colours') + '</span>', d.can_add ? '<button type="button" class="ghost small" data-addc="' + a.colours[0].id + '" data-art="' + esc(a.article) + '">' + icon('plus') + 'Add a colour</button>' : '') +
           '<div class="stock-grid">' + cols.map(card).join('') + '</div>' : '';
       }).join('');
-      view.innerHTML = head('Stock count', 'Type what is on the shelf for each colour, then press Save. A quality is what the shop and the till sell. Loose fabric takes decimals, like 2.5 or .78.') +
+      view.innerHTML = head('Stock count', MO ? 'Type the metres on the shelf for each colour, then press Save. A quality is what the shop and the till sell. Decimals work, like 2.5 or .78.' : 'Type what is on the shelf for each colour, then press Save. A quality is what the shop and the till sell. Loose fabric takes decimals, like 2.5 or .78.') +
         '<form class="tools" id="stock-q"><input class="search" name="q" value="' + esc(q) + '" placeholder="Find a colour or code" aria-label="Find a colour"><button class="ghost">Find</button>' + (q ? '<a class="btn ghost" href="#/stock">Show all</a>' : '') + '</form>' +
         (arts || '<div class="card">' + empty('No fabrics yet', 'Add a fabric under Fabrics first.', 'box') + '</div>');
       $('#stock-q').onsubmit = function (e) { e.preventDefault(); location.hash = '#/stock' + (e.target.q.value.trim() ? '?q=' + encodeURIComponent(e.target.q.value.trim()) : ''); };
@@ -1297,14 +1299,14 @@
       var held = {}; posQueue().forEach(function (x) { if (x.state === 'waiting') x.sale.lines.forEach(function (l) { held[l.product_id] = (held[l.product_id] || 0) + Math.round(Number(l.metres) * 100); }); });
       return D.shades.map(function (s) {
         var left = Math.max(0, Math.round(s.metres * 100) - (held[s.id] || 0)) / 100;
-        return Object.assign({}, s, { metres: left, remnant: left > 0 && left < (D.cuts[0] || 4), cuts: s.cuts.map(function (c) { return Object.assign({}, c, { ok: c.m <= left }); }) });
+        return Object.assign({}, s, { metres: left, remnant: false, cuts: s.cuts.map(function (c) { return Object.assign({}, c, { ok: c.m <= left }); }) });
       });
     }
     function draw() {
       if (!D.metre_mode) { view.innerHTML = head('Till', 'Sales at the shop counter.') + '<div class="card">' + empty('Stock is still counted in pieces', 'The till sells by the metre. Count stock in metres first.', 'layers', can('inventory') ? '<a class="btn blue small" href="#/cuts">Metre stock & cuts</a>' : '') + '</div>'; return; }
       var SN = shadesNow(), list = SN.filter(function (s) { return !find || (s.title + ' ' + s.code + ' ' + s.colour).toLowerCase().indexOf(find) > -1; });
       var total = cart.reduce(function (t, l) { return t + l.price; }, 0), Q = posQueue(), waiting = Q.filter(function (x) { return x.state === 'waiting'; }).length, refused = Q.filter(function (x) { return x.state === 'refused'; });
-      view.innerHTML = head('Till', 'Tap a cut to add it. Stock is shared with the website and refreshes every 10 seconds.', '<div class="actions"><a class="btn ghost small" href="#/pos-day">Today’s sales</a></div>') + shiftBar() +
+      view.innerHTML = head('Till', 'Type the metres and tap Add. Stock is shared with the website and refreshes every 10 seconds.', '<div class="actions"><a class="btn ghost small" href="#/pos-day">Today’s sales</a></div>') + shiftBar() +
         (OFF ? '<p class="note">No connection. Showing stock saved at ' + esc(new Date(OFF).toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit' })) + '. Sales are kept on this device and sent when the connection is back; stock is checked again then.</p>' : '') +
         (waiting ? '<p class="note">' + waiting + (waiting === 1 ? ' sale is' : ' sales are') + ' kept on this device and will be sent when the connection is back. Their metres are already taken off the stock shown here.</p>' : '') +
         (refused.length ? '<div class="card"><h3>Kept sales that need you</h3><p class="muted small">The server did not take these. Nothing was charged to stock. Try again once the reason is fixed, or remove the sale and refund the customer if they paid.</p><ul class="list">' + refused.map(function (x) {
@@ -1315,10 +1317,9 @@
         list.map(function (s) {
           var badge = s.metres <= 0 ? '<span class="tag plain">Sold out</span>' : s.remnant ? '<span class="tag warn">Remnant ' + mtr(s.metres) + '</span>' : '<span class="tag good">' + mtr(s.metres) + '</span>';
           return '<div class="card till-s"><div class="card-h"><i class="swatch" style="background:' + esc(s.colour_hex) + '"></i><b>' + esc(s.title) + '</b>' + badge + '</div><p class="muted small">' + esc(s.code) + ' · ' + money(s.per_m) + ' a metre</p><div class="actions">' +
-            s.cuts.map(function (c) { return '<button type="button" class="small' + (c.ok ? '' : ' ghost') + '" data-cut="' + s.id + '" data-m="' + c.m + '"' + (c.ok ? '' : ' disabled') + '>' + mtr(c.m) + '<span class="sub">' + money(c.price) + '</span></button>'; }).join('') +
-            (s.metres > 0 ? '<form class="till-other" data-other="' + s.id + '"><input name="m" inputmode="decimal" autocomplete="off" placeholder="Other, e.g. 3.78" aria-label="Other length of ' + esc(s.title) + ' in metres"><button class="ghost small">Add</button></form>' : '') + '</div></div>';
+            (s.metres > 0 ? '<form class="till-other" data-other="' + s.id + '"><input name="m" inputmode="decimal" autocomplete="off" placeholder="Metres, e.g. 2.5 or .78" aria-label="Metres of ' + esc(s.title) + '"><button class="blue small">Add</button></form>' : '') + '</div></div>';
         }).join('') + '</div></div>' +
-        '<form class="card till-cart" id="sale"><h3>This sale</h3>' + (cart.length ? '<ul class="list">' + cart.map(function (l, i) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.m) + '</span><b>' + money(l.price) + '</b><button type="button" class="ghost small" data-rm="' + i + '" aria-label="Remove ' + esc(l.title) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted">No cuts yet.</p>') +
+        '<form class="card till-cart" id="sale"><h3>This sale</h3>' + (cart.length ? '<ul class="list">' + cart.map(function (l, i) { return '<li><span>' + esc(l.title) + ' · ' + mtr(l.m) + '</span><b>' + money(l.price) + '</b><button type="button" class="ghost small" data-rm="' + i + '" aria-label="Remove ' + esc(l.title) + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="muted">Nothing added yet.</p>') +
         '<p class="big-n">' + money(total) + '</p><div class="row2">' + field('Customer name', 'name', '', 'maxlength="80" placeholder="Walk-in customer"') + field('Phone', 'phone', '', 'inputmode="tel" maxlength="20" placeholder="Optional"') + '</div>' +
         '<div class="row3">' + field('Cash, PKR', 'cash', total || '', 'inputmode="numeric"') + field('Card, PKR', 'card', '', 'inputmode="numeric"') + field('Bank transfer, PKR', 'bank', '', 'inputmode="numeric"') + '</div>' +
         field('Note', 'note', '', 'maxlength="300" placeholder="Optional, e.g. for bespoke order"') + '<p class="err" role="alert"></p><button class="blue"' + (cart.length && SH ? '' : ' disabled') + '>Complete sale</button>' + (SH ? '' : '<p class="muted small">Open the shift to take sales.</p>') + '</form>' + bespokeCard() + '</div>';

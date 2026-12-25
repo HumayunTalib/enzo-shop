@@ -35,9 +35,11 @@ const looseIn = v => {
 function aNow(p, g, S) {
   const len = pieceLen(p);
   if (!metreMode(S)) return { cuts: p.stock, loose: r2(p.stock_m) };
-  const cuts = Math.min(g ? g.cuts : 0, Math.floor(r2(p.stock_m) / len + 1e-9));
-  return { cuts, loose: r2(p.stock_m - cuts * len) };
+  return { cuts: 0, loose: r2(p.stock_m) };   // metres only (Dec 25): no 4 m pieces, every metre is loose fabric
 }
+
+// B quality and defective as saved; with stock in metres, pieces saved before Dec 25 show as their metres
+const kept = (g, p, S) => !g ? { cuts: 0, loose: 0 } : metreMode(S) ? { cuts: 0, loose: r2(g.cuts * pieceLen(p) + g.loose_m) } : { cuts: g.cuts, loose: r2(g.loose_m) };
 
 export async function stockSheetApi(req, env, route, m, user) {
   if (!route.startsWith('/stock-sheet')) return null;
@@ -56,7 +58,7 @@ export async function stockSheetApi(req, env, route, m, user) {
       const key = p.article || p.quality || p.title, gg = grid[p.id] || {};
       (groups[key] = groups[key] || { article: key, colours: [] }).colours.push({
         id: p.id, code: p.code, title: p.title, colour: p.colour, hex: p.colour_hex, photo: p.photo, status: p.status, piece_m: pieceLen(p),
-        A: aNow(p, gg.A, S), B: { cuts: gg.B ? gg.B.cuts : 0, loose: gg.B ? r2(gg.B.loose_m) : 0 }, D: { cuts: gg.D ? gg.D.cuts : 0, loose: gg.D ? r2(gg.D.loose_m) : 0 },
+        A: aNow(p, gg.A, S), B: kept(gg.B, p, S), D: kept(gg.D, p, S),
         updated: [gg.A, gg.B, gg.D].filter(Boolean).map(x => x.updated_at).sort().pop() || null
       });
     }
@@ -70,6 +72,7 @@ export async function stockSheetApi(req, env, route, m, user) {
     if (!p) throw new Bad(404, 'That colour no longer exists.');
     const want = {}; for (const g of ['A', 'B', 'D']) want[g] = { cuts: cutsIn(b[g] && b[g].cuts), loose: looseIn(b[g] && b[g].loose) };
     const len = pieceLen(p), M = metreMode(S);
+    if (M) for (const g of ['A', 'B', 'D']) { want[g].loose = r2(want[g].cuts * len + want[g].loose); want[g].cuts = 0; }
     const old = await DB.prepare("SELECT * FROM stock_grid WHERE product_id = ? AND grade = 'A'").bind(id).first();
     const before = aNow(p, old, S);
     const newStock = M ? 0 : want.A.cuts, newM = M ? r2(want.A.cuts * len + want.A.loose) : want.A.loose;
@@ -83,10 +86,10 @@ export async function stockSheetApi(req, env, route, m, user) {
     if (dM < 0) s.push(DB.prepare('UPDATE thaans SET metres_left = 0 WHERE product_id = ? AND ? <= 0').bind(id, newM));
     for (const g of ['A', 'B', 'D']) s.push(DB.prepare(`INSERT INTO stock_grid (product_id, grade, cuts, loose_m, updated_by) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (product_id, grade) DO UPDATE SET cuts = excluded.cuts, loose_m = excluded.loose_m, updated_at = datetime('now'), updated_by = excluded.updated_by`).bind(id, g, want[g].cuts, want[g].loose, user.username));
-    const fmt = q => `${q.cuts} × ${len} m, ${q.loose} m loose`;
+    const fmt = q => M ? `${q.loose} m` : `${q.cuts} × ${len} m, ${q.loose} m loose`;
     s.push(auditStmt(env, user, 'Counted stock', 'product', id, `${p.title}: A ${fmt(want.A)} (was ${fmt(before)}); B ${fmt(want.B)}; defective ${fmt(want.D)}`));
     await DB.batch(s);
-    return json({ ok: true, A: aNow({ ...p, stock: newStock, stock_m: newM }, { cuts: want.A.cuts }, S), B: want.B, D: want.D });
+    return json({ ok: true, A: aNow({ ...p, stock: newStock, stock_m: newM }, { cuts: want.A.cuts }, S), B: want.B, D: want.D, metres_only: M });
   }
 
   // a new colour of a fabric: copies the fabric's price and details; hidden from the shop until it has a photo

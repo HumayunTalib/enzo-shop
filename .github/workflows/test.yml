@@ -32,6 +32,8 @@ jobs:
         run: node --no-warnings --import ./test-loader.mjs test-site.mjs
       - name: Stock count screen
         run: node --no-warnings --import ./test-loader.mjs test-stock-sheet.mjs
+      - name: Till and stock audit proof pack
+        run: node --no-warnings --import ./test-loader.mjs test-audit.mjs
       - name: Website full-page preview
         run: node --no-warnings --import ./test-loader.mjs test-site-preview.mjs
       - name: Till and metre stock

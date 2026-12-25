@@ -22,7 +22,7 @@ r = await call('GET', '/stock-sheet', undefined, cashier); ok(r.status === 200, 
 
 console.log('\nCounting');
 r = await call('PUT', '/stock-sheet/1', { A: { cuts: '3', loose: '.78' }, B: { cuts: 1, loose: '2.5' }, D: { cuts: 0, loose: '3.78' } }, cashier);
-ok(r.status === 200 && r.d.A.cuts === 3 && r.d.A.loose === 0.78 && r.d.B.loose === 2.5 && r.d.D.loose === 3.78, '.78, 2.5 and 3.78 read exactly', r.d);
+ok(r.status === 200 && r.d.A.cuts === 0 && r.d.A.loose === 12.78 && r.d.B.loose === 6.5 && r.d.D.loose === 3.78 && r.d.metres_only, 'metres only: pieces sent by an old screen become metres; .78, 2.5 and 3.78 read exactly', r.d);
 let p = db.prepare('SELECT stock, stock_m FROM products WHERE id = 1').get();
 ok(p.stock === 0 && p.stock_m === 12.78, 'the shop and till get A quality only: 3 × 4 m + 0.78 m', p);
 ok(db.prepare("SELECT qty FROM stock_moves WHERE product_id = 1 AND note = 'Stock count'").get().qty === 12.78, 'the change is in the stock log');
@@ -35,8 +35,8 @@ console.log('\nA sale takes loose fabric first, then pieces');
 db.exec('UPDATE products SET stock_m = 8.5 WHERE id = 1');   // 4.28 m sold
 r = await call('GET', '/stock-sheet', undefined, owner);
 let c = r.d.articles[0].colours.find(x => x.id === 1);
-ok(c.A.cuts === 2 && c.A.loose === 0.5, 'after selling 4.28 m: 2 pieces and 0.5 m loose', c.A);
-ok(c.B.cuts === 1 && c.D.loose === 3.78, 'B and defective unchanged by sales');
+ok(c.A.cuts === 0 && c.A.loose === 8.5, 'after selling 4.28 m: 8.5 m left', c.A);
+ok(c.B.loose === 6.5 && c.D.loose === 3.78, 'B and defective unchanged by sales', [c.B, c.D]);
 
 console.log('\nA new colour');
 r = await call('POST', '/stock-sheet/colour', { base_id: 1, colour: 'Bottle green', hex: '#1d5c3a' }, owner);

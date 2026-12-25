@@ -51,6 +51,8 @@ export const pieceLen = p => Number(p.length_m) > 0 ? Number(p.length_m) : 4;
 export const metrePrice = (p, metres) => p.price_per_m ? Math.round(p.price_per_m * Math.round(metres * 100) / 100) : Math.round(p.price_pkr * Math.round(metres * 100) / Math.round(pieceLen(p) * 100));
 // how many suits of this shade are left: whole pieces, or with metre stock, the piece length from the metres left
 export const suitsLeft = (p, S) => metreMode(S) ? Math.floor(Math.round(p.stock_m * 100) / Math.round(pieceLen(p) * 100)) : p.stock;
+// metres only (Dec 25): the price of one metre, exact (piece price / piece length unless a metre price is set)
+export const perMetre = p => p.price_per_m || p.price_pkr / pieceLen(p);
 export const cutPrices = (p, S) => Object.fromEntries(cutsOf(S).map(c => [c, metrePrice(p, c)]));
 export const slugify = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -214,7 +216,7 @@ export const notifyStmt = (env, kind, title, bodyText = '', link = '') =>
 export const imgUrls = im => im.url ? { src: im.url, small: im.small_url || '' } : { src: `/api/img/${im.id}.webp`, small: `/api/img/${im.id}-800.webp` };
 export const HELD = `(SELECT COUNT(*) FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = p.id AND o.status NOT IN ('cancelled', 'refunded') AND o.paid_amount = 0)`;
 export const statusOf = (p, S) => metreMode(S)
-  ? (p.stock_m >= cutsOf(S)[0] ? 'available' : p.stock_m > 0 ? 'remnant' : p.held ? 'reserved' : 'sold')
+  ? (p.stock_m >= metreRule(S).min ? 'available' : p.stock_m > 0 ? 'remnant' : p.held ? 'reserved' : 'sold')
   : (p.stock > 0 || (p.price_per_m && p.stock_m >= 1) ? 'available' : p.held ? 'reserved' : 'sold');
 export const ON_SALE = "status = 'active' AND visible = 1";
 
@@ -269,7 +271,7 @@ export async function quote(env, b, accountId = null, opts = {}) {
     const cm = unit === 'metre' ? qty : 0, base = { product_id: p.id, slug, code: p.code, title: p.title, article: p.article, category: p.quality, colour: p.colour, grade: p.grade, unit, qty: unit === 'metre' ? cm / 100 : qty };
     if (unit === 'metre') {
       const R = metreRule(S), left = Math.round(p.stock_m * 100), M = metreMode(S);
-      const fits = M ? (opts.anyMetres ? cm > 0 : cutsOf(S).some(c => Math.round(c * 100) === cm)) : (p.price_per_m && cm >= Math.round(R.min * 100) && onStep(cm / 100, R.step));
+      const fits = M ? (opts.anyMetres ? cm > 0 : cm >= Math.round(R.min * 100) && onStep(cm / 100, R.step)) : (p.price_per_m && cm >= Math.round(R.min * 100) && onStep(cm / 100, R.step));
       if (!fits || cm > 10000) { unavailable.push({ slug, unit, title: p.title }); continue; }
       if (cm > left) { unavailable.push({ slug, unit, title: p.title, left: left / 100 }); continue; }
       lines.push({ ...base, price: p.price_per_m || Math.round(p.price_pkr / pieceLen(p)), unit_cost: p.cost_per_m, line_total: metrePrice(p, cm / 100) });
