@@ -20,7 +20,7 @@ const fp = url => {
 const products = readJson('products.json');
 // metres only (Dec 25): with stock counted in metres every price on the shop is per metre
 const MO = products.some(p => p.metres_left !== undefined);
-const unitPrice = p => MO && p.per_m ? p.per_m : p.price_pkr, aMetre = MO ? ' a metre' : '';
+const unitPrice = p => MO ? (p.per_m || Math.round(p.price_pkr / (Number(p.length_m) || 4))) : p.price_pkr, aMetre = MO ? ' a metre' : '';
 // Material facts per article. Kept in the repo (the admin panel does not overwrite this file).
 // Specs come from the admin panel (Homepage & content > Fabric specs); data/specs.json is the first-run seed and offline fallback.
 const specs = S.specs || (fs.existsSync(at('data', 'specs.json')) ? readJson('specs.json') : {});
