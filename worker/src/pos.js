@@ -4,7 +4,7 @@
    Every sale carries a one-time number from the till (order_uuid). Sending the same sale twice, for example after a
    dropped connection, returns the first sale and takes no stock again.
    Stock must be counted in metres (admin > Inventory > Count stock in metres) before the till sells. */
-import { Bad, json, text, longText, body, money, phoneKey, csv, tooMany, hashPassword, sameBytes, getSettings, catalogue, metreMode, cutsOf, metrePrice, pieceLen, metresIn, metreSaleStmts, auditStmt, notifyStmt, stockAlerts, need, can, pkDay, imgUrls } from './lib.js';
+import { Bad, json, text, longText, body, money, phoneKey, csv, tooMany, hashPassword, sameBytes, getSettings, catalogue, metreMode, cutsOf, metrePrice, pieceLen, metresIn, metreSaleStmts, rollCoster, auditStmt, notifyStmt, stockAlerts, need, can, pkDay, imgUrls } from './lib.js';
 
 import { releaseStmts } from './admin.js';
 
@@ -167,7 +167,8 @@ export async function posApi(req, env, route, m, user) {
       const need_ = cuts.filter(c => c.id === id).reduce((t, c) => t + c.cm, 0);
       if (Math.round(p.stock_m * 100) < need_) throw new Bad(409, `Only ${Math.round(p.stock_m * 100) / 100} m of ${p.title} is left.`);
     }
-    const lines = cuts.map(c => { const p = rows.find(r => r.id === c.id), metres = c.cm / 100; return { p, metres, total: metrePrice(p, metres) }; });
+    const coster = await rollCoster(env, ids);
+    const lines = cuts.map(c => { const p = rows.find(r => r.id === c.id), metres = c.cm / 100; return { p, metres, total: metrePrice(p, metres), cost: coster(p, metres) }; });
     const total = lines.reduce((s, l) => s + l.total, 0);
     const pays = (Array.isArray(b.payments) ? b.payments : []).map(x => ({ method: String(x.method), amount: Math.round(Number(x.amount)) })).filter(x => x.amount > 0);
     if (!pays.length) throw new Bad(400, 'Enter how the customer paid.');
@@ -185,7 +186,7 @@ export async function posApi(req, env, route, m, user) {
     for (const l of lines) {
       const p = l.p;
       s.push(DB.prepare(`INSERT INTO order_items (order_id, product_id, code, title, article, category, colour, grade, unit, qty, price, unit_cost, line_total) VALUES (${OID}, ?, ?, ?, ?, ?, ?, ?, 'metre', ?, ?, ?, ?)`)
-        .bind(ref, p.id, p.code, p.title, p.article, p.quality, p.colour, p.grade, l.metres, p.price_per_m || Math.round(p.price_pkr / pieceLen(p)), p.cost_per_m, l.total),
+        .bind(ref, p.id, p.code, p.title, p.article, p.quality, p.colour, p.grade, l.metres, p.price_per_m || Math.round(p.price_pkr / pieceLen(p)), l.cost, l.total),
         // the same guard as the website: stock_m can never go below zero, so the last metres are sold once
         DB.prepare("UPDATE products SET stock_m = ROUND(stock_m - ?, 2), updated_at = datetime('now') WHERE id = ?").bind(l.metres, p.id),
         ...metreSaleStmts(env, p.id, l.metres, OID, ref, 'Till sale ' + ref));
@@ -319,10 +320,23 @@ export async function posApi(req, env, route, m, user) {
       auditStmt(env, user, 'Refunded till sale', 'order', o.ref, `${money(amount)} ${PAY[b.method]} for ${label}; ${reason}; approved by ${who}`),
       notifyStmt(env, 'refund', `Refund on ${o.ref}`, `${money(amount)} for ${label}, approved by ${who}: ${reason}`, '#/pos-admin')
     ];
-    if (restock) for (const i of items) {
-      if (!i.product_id) continue;
-      s.push(DB.prepare("UPDATE products SET stock_m = ROUND(stock_m + ?, 2), updated_at = datetime('now') WHERE id = ?").bind(i.qty, i.product_id),
-        DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) VALUES (?, NULL, 'return', 'metre', ?, ?, ?, ?)").bind(i.product_id, i.qty, o.id, `Refund of ${o.ref}`, user.username));
+    if (restock) {
+      // what this sale took from each roll, less what earlier refunds or a release already put back
+      const moves = (await DB.prepare('SELECT product_id, thaan_id, qty FROM stock_moves WHERE order_id = ? AND thaan_id IS NOT NULL ORDER BY id').bind(o.id).all()).results;
+      const onRoll = new Map();
+      for (const mv of moves) { const r = onRoll.get(mv.thaan_id) || { product_id: mv.product_id, cm: 0 }; r.cm -= Math.round(mv.qty * 100); onRoll.set(mv.thaan_id, r); }
+      for (const i of items) {
+        if (!i.product_id) continue;
+        s.push(DB.prepare("UPDATE products SET stock_m = ROUND(stock_m + ?, 2), updated_at = datetime('now') WHERE id = ?").bind(i.qty, i.product_id));
+        let need = Math.round(i.qty * 100);
+        for (const [thaan, r] of onRoll) {
+          if (r.product_id !== i.product_id || r.cm <= 0 || need <= 0) continue;
+          const back = Math.min(r.cm, need); r.cm -= back; need -= back;
+          s.push(DB.prepare('UPDATE thaans SET metres_left = ROUND(metres_left + ?, 2) WHERE id = ?').bind(back / 100, thaan),
+            DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) VALUES (?, ?, 'return', 'metre', ?, ?, ?, ?)").bind(i.product_id, thaan, back / 100, o.id, `Refund of ${o.ref}`, user.username));
+        }
+        if (need > 0) s.push(DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) VALUES (?, NULL, 'return', 'metre', ?, ?, ?, ?)").bind(i.product_id, need / 100, o.id, `Refund of ${o.ref}`, user.username));
+      }
     }
     await DB.batch(s);
     return json(await receipt(env, 'ref', o.ref));

@@ -264,7 +264,7 @@ export async function quote(env, b, accountId = null, opts = {}) {
   if (!want.size) throw new Bad(400, 'Your bag is empty.');
   const slugs = [...new Set([...want.keys()].map(k => k.split('|')[0]))];
   const rows = (await env.DB.prepare(`SELECT * FROM products WHERE ${ON_SALE} AND slug IN (${slugs.map(() => '?').join(',')})`).bind(...slugs).all()).results;
-  const lines = [], unavailable = [];
+  const lines = [], unavailable = [], coster = await rollCoster(env, rows.map(r => r.id));
   for (const [k, qty] of want) {
     const [slug, unit] = k.split('|'), p = rows.find(r => r.slug === slug);
     if (!p) { unavailable.push({ slug, unit, title: slug }); continue; }
@@ -274,7 +274,7 @@ export async function quote(env, b, accountId = null, opts = {}) {
       const fits = M ? (opts.anyMetres ? cm > 0 : cm >= Math.round(R.min * 100) && onStep(cm / 100, R.step)) : (p.price_per_m && cm >= Math.round(R.min * 100) && onStep(cm / 100, R.step));
       if (!fits || cm > 10000) { unavailable.push({ slug, unit, title: p.title }); continue; }
       if (cm > left) { unavailable.push({ slug, unit, title: p.title, left: left / 100 }); continue; }
-      lines.push({ ...base, price: p.price_per_m || Math.round(p.price_pkr / pieceLen(p)), unit_cost: p.cost_per_m, line_total: metrePrice(p, cm / 100) });
+      lines.push({ ...base, price: p.price_per_m || Math.round(p.price_pkr / pieceLen(p)), unit_cost: coster(p, cm / 100), line_total: metrePrice(p, cm / 100) });
     } else {
       if (metreMode(S) || qty > MAX_PIECES || qty > p.stock) { unavailable.push({ slug, unit, title: p.title, left: p.stock }); continue; }
       lines.push({ ...base, price: p.price_pkr, unit_cost: p.cost_price, line_total: p.price_pkr * qty });
@@ -319,6 +319,24 @@ export async function quote(env, b, accountId = null, opts = {}) {
    Order matters: the log rows are written from the thaans as they stand, then the thaans are reduced. */
 const ALLOC = `SELECT id, ROUND(MIN(metres_left, MAX(0, ?1 - (SUM(metres_left) OVER (ORDER BY received_at, id) - metres_left))), 2) AS take
   FROM thaans WHERE product_id = ?2 AND metres_left > 0`;
+/* The cost per metre of what a sale takes, from the rolls (thaans) it takes it from: oldest roll first, the same order
+   as metreSaleStmts. Metres no roll covers cost the shade's own cost per metre. Returns null when a part has no known
+   cost, so margin reports leave the line out rather than guess. The picker remembers what earlier lines took. */
+export async function rollCoster(env, ids) {
+  const rolls = ids.length ? (await env.DB.prepare(`SELECT product_id, metres_left, cost_per_m FROM thaans WHERE metres_left > 0 AND product_id IN (${ids.map(() => '?').join(',')}) ORDER BY received_at, id`).bind(...ids).all()).results : [];
+  return (p, metres) => {
+    const cm = Math.round(metres * 100); let need = cm, cost = 0, known = true;
+    for (const r of rolls) {
+      if (r.product_id !== p.id || need <= 0) continue;
+      const left = Math.round(r.metres_left * 100), take = Math.min(left, need), c = r.cost_per_m ?? p.cost_per_m;
+      if (!take) continue;
+      r.metres_left = (left - take) / 100; need -= take;
+      if (c == null) known = false; else cost += take * c;
+    }
+    if (need > 0) { if (p.cost_per_m == null) known = false; else cost += need * p.cost_per_m; }
+    return known && cm ? Math.round(cost / cm) : null;
+  };
+}
 export function metreSaleStmts(env, productId, qty, orderIdSql, orderArg, note) {
   const DB = env.DB;
   return [

@@ -51,7 +51,7 @@ const cols = db.prepare("SELECT name FROM pragma_table_info('orders') UNION ALL 
 ok(!cols.some(c => /pack/.test(c)), 'DEFECT C1: orders and order_items have no packing column, so packing cost cannot be kept apart from fabric cost', cols.filter(c => /pack|ship|cost/.test(c)));
 r = await sale([{ product_id: id, metres: '4' }], 3960);
 const ci = db.prepare('SELECT unit_cost FROM order_items ORDER BY id DESC LIMIT 1').get();
-ok(ci.unit_cost === 600, 'DEFECT H3: a sale records the shade cost PKR 600/m, not the thaan it came from (PKR 550/m)', ci);
+ok(ci.unit_cost === 550, 'fixed H3: a sale records the cost of the roll it came from (PKR 550/m), not the shade cost (PKR 600/m)', ci);
 const sale3 = r.d.ref;
 
 console.log('\n4. Full and partial refunds');
@@ -60,13 +60,13 @@ const two = r.d, items = db.prepare('SELECT id, qty FROM order_items WHERE order
 const before = { shade: P().stock_m, thaan: thaan() };
 r = await call('POST', '/pos/refund', { ref: two.ref, items: [items[1].id], method: 'cash', reason: 'wrong shade' }, owner);
 ok(r.status === 200 && P().stock_m === Math.round((before.shade + 1.5) * 100) / 100, 'partial refund: PKR 1,485 back, 1.5 m back on the shade', [r.status, r.d.error, P().stock_m]);
-ok(thaan() === before.thaan, 'DEFECT H4: a till refund puts metres back on the shade but not on its thaan, so thaans drift below the shade', [thaan(), P().stock_m]);
+ok(thaan() === Math.round((before.thaan + 1.5) * 100) / 100, 'fixed H4: a till refund puts the 1.5 m back on the roll it came from too', [thaan(), P().stock_m]);
 r = await call('GET', '/dashboard?from=2026-01-01&to=2027-12-31', undefined, owner);
 const shade = (r.d.shades || r.d.best_shades || []).find(s => s.product_id === id) || {};
 const soldM = db.prepare("SELECT SUM(qty) AS m, SUM(line_total) AS t FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.product_id = ? AND oi.refunded = 0 AND o.status NOT IN ('cancelled')").get(id);
-ok(shade.revenue !== undefined && shade.revenue > soldM.t, 'DEFECT H5: the dashboard still counts the refunded 1.5 m as sold (revenue and margin too high)', { dashboard: shade.revenue, kept: soldM.t });
+ok(shade.revenue === soldM.t, 'fixed H5: the dashboard leaves the refunded 1.5 m out of sales and margin', { dashboard: shade.revenue, kept: soldM.t });
 r = await call('POST', '/pos/void', { ref: sale3, reason: 'customer changed mind' }, owner);
-ok(r.status === 200 && P().stock_m === Math.round((before.shade + 1.5 + 4) * 100) / 100 && thaan() === Math.round((before.thaan + 4) * 100) / 100, 'full void: PKR 3,960 back, 4 m back on the shade and on its thaan', [r.status, r.d.error, P().stock_m, thaan()]);
+ok(r.status === 200 && P().stock_m === Math.round((before.shade + 1.5 + 4) * 100) / 100 && thaan() === Math.round((before.thaan + 1.5 + 4) * 100) / 100, 'full void: PKR 3,960 back, 4 m back on the shade and on its thaan', [r.status, r.d.error, P().stock_m, thaan()]);
 r = await call('POST', '/pos/void', { ref: sale3, reason: 'again' }, owner);
 ok(r.status !== 200 || P().stock_m === Math.round((before.shade + 5.5) * 100) / 100, 'voiding twice puts nothing back twice', [r.status, P().stock_m]);
 
@@ -81,6 +81,14 @@ ok(wins === 1 && P().stock_m === 0 && thaan() === 0, 'one of them gets the last 
 const uid = uuid();
 const [s1, s2] = await Promise.all([call('POST', '/pos/sale', { order_uuid: uid, lines: [{ product_id: id, metres: '1' }], payments: [{ method: 'cash', amount: 990 }] }, owner), call('POST', '/pos/sale', { order_uuid: uid, lines: [{ product_id: id, metres: '1' }], payments: [{ method: 'cash', amount: 990 }] }, owner)]);
 ok(db.prepare('SELECT COUNT(*) AS n FROM orders WHERE order_uuid = ?').get(uid).n <= 1, 'the same till sale sent twice at once is taken once', [s1.status, s2.status]);
+
+console.log('\nRefund of metres sold before any roll');
+db.prepare('UPDATE products SET stock_m = 10 WHERE id = ?').run(id); db.prepare('UPDATE thaans SET metres_left = 0').run();
+r = await sale([{ product_id: id, metres: '2' }], 1980);
+const noRoll = db.prepare('SELECT unit_cost, id FROM order_items ORDER BY id DESC LIMIT 1').get();
+ok(noRoll.unit_cost === 600, 'metres no roll covers cost the shade cost PKR 600/m', noRoll);
+r = await call('POST', '/pos/refund', { ref: r.d.ref, items: [noRoll.id], method: 'cash', reason: 'returned' }, owner);
+ok(r.status === 200 && P().stock_m === 10 && thaan() === 0, 'its refund goes back on the shade only; the empty roll stays empty', [r.status, P().stock_m, thaan()]);
 
 console.log('\nOther checks');
 const idx = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'orders'").all().map(i => i.name);

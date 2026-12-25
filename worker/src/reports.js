@@ -25,7 +25,7 @@ async function period(env, start, end, from, to) {
     DB.prepare(`SELECT SUM(CASE WHEN oi.unit = 'piece' THEN oi.qty ELSE 0 END) AS pieces, SUM(CASE WHEN oi.unit = 'metre' THEN oi.qty ELSE 0 END) AS metres, COUNT(*) AS lines
       FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${LIVE} AND o.created_at >= ? AND o.created_at < ?`).bind(start, end),
     DB.prepare(`SELECT SUM(oi.line_total) AS covered, SUM(oi.unit_cost * oi.qty) AS cost
-      FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${LIVE} AND o.status != 'refunded' AND oi.unit_cost IS NOT NULL AND o.created_at >= ? AND o.created_at < ?`).bind(start, end),
+      FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${LIVE} AND o.status != 'refunded' AND oi.refunded = 0 AND oi.unit_cost IS NOT NULL AND o.created_at >= ? AND o.created_at < ?`).bind(start, end),
     DB.prepare(`SELECT SUM(CASE WHEN kind = 'payment' THEN amount ELSE 0 END) AS collected, SUM(CASE WHEN kind = 'refund' THEN amount ELSE 0 END) AS refunds, SUM(CASE WHEN kind = 'failed' THEN 1 ELSE 0 END) AS failed FROM payments WHERE at >= ? AND at < ?`).bind(start, end),
     DB.prepare('SELECT SUM(amount) AS expenses FROM expenses WHERE day >= ? AND day <= ?').bind(from, to),
     DB.prepare('SELECT SUM(views) AS views FROM visits WHERE day >= ? AND day <= ?').bind(from, to)
@@ -104,7 +104,7 @@ async function trend(env, R) {
 
 const bestSql = group => `SELECT ${group}, SUM(oi.line_total) AS revenue, SUM(CASE WHEN oi.unit = 'piece' THEN oi.qty ELSE 0 END) AS pieces, SUM(CASE WHEN oi.unit = 'metre' THEN oi.qty ELSE 0 END) AS metres, COUNT(DISTINCT oi.order_id) AS orders,
   SUM(CASE WHEN oi.unit_cost IS NOT NULL THEN oi.line_total - oi.unit_cost * oi.qty END) AS margin, SUM(CASE WHEN oi.unit_cost IS NOT NULL THEN oi.line_total END) AS margin_base
-  FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${LIVE} AND o.created_at >= ? AND o.created_at < ?`;
+  FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE ${LIVE} AND o.status != 'refunded' AND oi.refunded = 0 AND o.created_at >= ? AND o.created_at < ?`;
 
 export async function dashboard(env, req, user) {
   const R = range(req.url), money = can(user, 'finance.view') || can(user, 'reports'), costs = can(user, 'products.cost');
