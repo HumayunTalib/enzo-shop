@@ -506,3 +506,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--blue-bg); b
 /* the sign-in panel keeps its dark side, where the white logo sits */
 .login-art { background: #111318; }
 .login-art p { color: #A9AFBA; }
+
+/* Stock count: row labels wrap inside the card, so the metres box is never pushed under the next card */
+.stock-t { table-layout: fixed; }
+.stock-t th { white-space: normal; }
+.stock-t tbody th { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.stock-t tbody th .sub { display: block; color: var(--mute); font-size: 12px; font-weight: 400; }
+.stock-t th:last-child, .stock-t td:last-child { width: 38%; }

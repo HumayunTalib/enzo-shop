@@ -80,6 +80,8 @@ body { background: #fff; line-height: 1.55; }
 .info dt { color: theme('colors.slate'); }
 .info dd { font-weight: 600; }
 .note { margin-top: 14px; }
+.sw-l { margin-top: 18px; } .sw-l + .sw { margin-top: 10px; }
+.card a > .c.dots { flex-wrap: wrap; gap: 5px; } .c.dots span { margin-left: 3px; }
 .sw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .sw a { display: block; width: 44px; height: 44px; transition: box-shadow .2s, transform .2s; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px theme('colors.line'); }
 .sw a[aria-current] { box-shadow: 0 0 0 2px theme('colors.navy'); }

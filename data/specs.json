@@ -25,5 +25,10 @@
     "weight": "[VERIFY: GSM, measured on a finished piece]",
     "makes": "[VERIFY: what one 4 m piece makes, e.g. one 2-piece suit or one shalwar kameez]",
     "care": "Wash in cold water; Do not bleach; Do not tumble dry on high heat; Dry in the shade"
+  },
+  "F16": {
+    "construction": "112 x 84",
+    "width": "55 inches",
+    "length": "4 m"
   }
 }

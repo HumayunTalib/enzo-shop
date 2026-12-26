@@ -571,8 +571,8 @@
       var GR = [['A', 'A quality', 'Sold in the shop and at the till'], ['B', 'B quality', 'Kept separate, not sold online'], ['D', 'Defective', 'Damaged or faulty']];
       var MO = d.metre_mode;   // metres only (Dec 25): one box per quality, in metres
       var row = function (c, g) {
-        var v = c[g[0]];
-        if (MO) return '<tr data-g="' + g[0] + '"><th scope="row"><b>' + g[1] + '</b><span class="sub">' + g[2] + '</span></th><td><input data-f="cuts" type="hidden" value="0"><input data-f="loose" inputmode="decimal" value="' + v.loose + '" aria-label="' + g[1] + ' in metres"></td></tr>';
+        var v = c[g[0]], unset = !c.updated && c.status === 'draft' && !v.loose;   // a new colour: empty until its first count
+        if (MO) return '<tr data-g="' + g[0] + '"><th scope="row"><b>' + g[1] + '</b><span class="sub">' + g[2] + '</span></th><td><input data-f="cuts" type="hidden" value="0"><input data-f="loose" inputmode="decimal" value="' + (unset ? '' : v.loose) + '"' + (unset ? ' placeholder="Not set"' : '') + ' aria-label="' + g[1] + ' in metres"></td></tr>';
         return '<tr data-g="' + g[0] + '"><th scope="row"><b>' + g[1] + '</b><span class="sub">' + g[2] + '</span></th>' +
           '<td><div class="step"><button type="button" class="ghost" data-step="-1" aria-label="One piece less">−</button>' +
           '<input data-f="cuts" inputmode="numeric" value="' + v.cuts + '" aria-label="' + g[1] + ', ' + c.piece_m + ' m pieces">' +
@@ -582,7 +582,7 @@
       var card = function (c) {
         return '<form class="card stock-card" data-id="' + c.id + '" data-name="' + esc((c.title + ' ' + c.code).toLowerCase()) + '">' +
           '<div class="stock-h">' + (c.photo ? '<img src="' + esc(c.photo) + '" alt="" width="44" height="44">' : '<i class="swatch big" style="background:' + esc(c.hex) + '"></i>') +
-          '<div><h3>' + esc(c.colour || c.title) + '</h3><span class="sub">' + esc(c.code) + (c.status === 'draft' ? ' · hidden from the shop until it has a photo' : '') + (c.updated ? ' · counted ' + ago(c.updated) : '') + '</span></div></div>' +
+          '<div><h3>' + esc(c.colour || c.title) + '</h3><span class="sub">' + esc(c.code) + (c.status === 'draft' ? ' · draft, hidden from the shop' : '') + (c.updated ? ' · counted ' + ago(c.updated) : c.status === 'draft' ? ' · stock not set' : '') + '</span></div></div>' +
           '<table class="stock-t"><thead><tr><th></th>' + (MO ? '<th>Metres</th>' : '<th>' + c.piece_m + ' m pieces</th><th>Loose fabric (metres)</th>') + '</tr></thead><tbody>' + GR.map(function (g) { return row(c, g); }).join('') + '</tbody></table>' +
           '<p class="err" role="alert"></p><button class="blue big-btn">Save ' + esc(c.colour || c.title) + '</button></form>';
       };
