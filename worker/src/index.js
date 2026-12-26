@@ -10,11 +10,12 @@ import { posApi } from './pos.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { twoStepOn, newTicket, useTicket, twoStepApi } from './twostep.js';
-import { stockSheetApi } from './stock-sheet.js';
+import { stockApi } from './stock.js';
 import { siteApi, siteContent } from './site.js';
 import { logVisit } from './visitors.js';
 import { countedPath, countedMainPath, SITES, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
 import hqJs from './admin/hq.ui.js';
+import stockJs from './admin/stock.ui.js';
 
 const ADMIN = '/secure-admin-portal';
 const COOKIE = 'enzo_admin';
@@ -192,7 +193,7 @@ export const PAGE_HEADERS = {
 async function adminRoute(req, env, path) {
   if (path === ADMIN) return Response.redirect(new URL(ADMIN + '/', req.url).toString(), 301);
   if (path === ADMIN + '/') return new Response(adminHtml, { headers: { ...PAGE_HEADERS, 'content-type': 'text/html; charset=utf-8' } });
-  if (path === ADMIN + '/app.js') return new Response(hqJs + '\n' + adminJs, { headers: { ...PAGE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } });
+  if (path === ADMIN + '/app.js') return new Response(hqJs + '\n' + stockJs + '\n' + adminJs, { headers: { ...PAGE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } });
   if (path === ADMIN + '/app.css') return new Response(adminCss, { headers: { ...PAGE_HEADERS, 'content-type': 'text/css; charset=utf-8' } });
   if (path === ADMIN + '/print.js') return new Response(PRINT_JS, { headers: { ...PAGE_HEADERS, 'content-type': 'text/javascript; charset=utf-8' } });
   const isApi = path.startsWith(ADMIN + '/api/'), isPrint = path.startsWith(ADMIN + '/print/');
@@ -222,8 +223,8 @@ async function adminRoute(req, env, path) {
   if (site) return site;
   const hq = await hqApi(req, env, route, m, user);
   if (hq) return hq;
-  const sheet = await stockSheetApi(req, env, route, m, user);
-  if (sheet) return sheet;
+  const stock = await stockApi(req, env, route, m, user);
+  if (stock) return stock;
   const pos = await posApi(req, env, route, m, user);
   if (pos) return pos;
   return adminApi(req, env, route, m, user);

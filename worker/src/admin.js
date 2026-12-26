@@ -13,6 +13,9 @@ const NEXT = { pending: ['confirmed', 'processing', 'ready', 'dispatched'], conf
 const LABEL = { pending: 'Pending', confirmed: 'Confirmed', processing: 'Processing', ready: 'Ready for dispatch', dispatched: 'Dispatched', delivered: 'Delivered', cancelled: 'Cancelled', refunded: 'Refunded' };
 export const PRINT_JS = "document.querySelectorAll('[data-print]').forEach(function(b){b.onclick=function(){print()}})";
 
+// with stock in metres there is one way in and one way out (stock.js); the older routes below only serve piece stock
+const ONE_WAY = 'Stock is entered in Fabric receiving and Stock issuance now. Reload the admin to see them.';
+
 /* ---------- products ---------- */
 function productFields(b, user, old = {}) {
   const status = ['active', 'draft', 'archived'].includes(b.status) ? b.status : (old.status || 'active');
@@ -25,7 +28,8 @@ function productFields(b, user, old = {}) {
     description: longText(b.description, 1000), note: longText(b.note, 500), sort: int(b.sort || 0, -10000, 10000),
     seo_title: text(b.seo_title, 70) || null, seo_desc: text(b.seo_desc, 170) || null
   };
-  if (can(user, 'products.cost')) { p.cost_price = optInt(b.cost_price, 0, 10000000); p.cost_per_m = optInt(b.cost_per_m, 0, 1000000); }
+  // only when sent: the fabric form no longer has cost boxes (cost comes from Fabric receiving)
+  if (can(user, 'products.cost')) { if ('cost_price' in b) p.cost_price = optInt(b.cost_price, 0, 10000000); if ('cost_per_m' in b) p.cost_per_m = optInt(b.cost_per_m, 0, 1000000); }
   if (!p.title || !p.slug || !p.code || !p.quality || !p.colour) throw new Bad(400, 'Fill in the fabric name, SKU, fabric quality and shade name.');
   if (!/^#[0-9a-f]{6}$/i.test(p.colour_hex)) throw new Bad(400, 'The shade swatch must look like #1F2F63.');
   return p;
@@ -202,8 +206,7 @@ export async function adminApi(req, env, route, m, user) {
     const b = await body(req), p = productFields(b, user);
     let stock = b.stock === '' || b.stock == null || String(b.stock).trim() === '0' ? 0 : piecesIn(b.stock, 0, 100000);
     let stockM = b.stock_m === '' || b.stock_m == null || /^\s*0*(\.0*)?\s*$/.test(String(b.stock_m)) ? 0 : metresIn(b.stock_m, 0, 1000000);
-    // with metre stock, opening pieces are entered as their length in metres
-    if (stock && metreMode(await getSettings(env))) { stockM = Math.round((stockM + stock * (Number(p.length_m) > 0 ? p.length_m : 4)) * 100) / 100; stock = 0; }
+    if ((stock || stockM) && metreMode(await getSettings(env))) throw new Bad(400, 'Save the fabric first, then record its metres in Fabric receiving.');
     const keys = Object.keys(p);
     try { r = await DB.prepare(`INSERT INTO products (${keys.join(', ')}, stock, stock_m) VALUES (${keys.map(() => '?').join(', ')}, ?, ?) RETURNING id`).bind(...Object.values(p), stock, stockM).first(); }
     catch (e) { throw new Bad(409, uniqueMsg(e)); }
@@ -316,8 +319,8 @@ export async function adminApi(req, env, route, m, user) {
     const id = Number(x[1]), b = await body(req);
     const p = await DB.prepare('SELECT * FROM products WHERE id = ?').bind(id).first();
     if (!p) throw new Bad(404, 'That fabric no longer exists. It may have been deleted.');
+    if (metreMode(await getSettings(env))) throw new Bad(410, ONE_WAY);
     const unit = b.unit === 'metre' ? 'metre' : 'piece', kind = String(b.kind);
-    if (unit === 'piece' && metreMode(await getSettings(env))) throw new Bad(400, 'Stock is counted in metres now. Record the change in metres, e.g. 4 for one piece of 4 m.');
     if (!['receive', 'damage', 'wastage', 'adjust', 'return'].includes(kind)) throw new Bad(400, 'Choose what happened to the stock.');
     if (kind === 'wastage' && unit === 'piece') throw new Bad(400, 'Wastage is recorded in metres.');
     let qty = unit === 'metre' ? metresIn(b.qty, -100000, 100000, kind === 'adjust') : piecesIn(b.qty, kind === 'adjust' ? -100000 : 1, 100000);
@@ -336,13 +339,14 @@ export async function adminApi(req, env, route, m, user) {
       A(`Stock ${kind}`, 'product', id, `${p.title}${thaan ? ' thaan ' + thaan.code : ''}: ${qty > 0 ? '+' : ''}${qty} ${unit === 'metre' ? 'm' : 'pieces'}${note ? ' (' + note + ')' : ''}`)
     ];
     const big = unit === 'metre' ? Math.abs(qty) >= 50 : Math.abs(qty) >= 20;
-    if (kind !== 'receive' && (big || (qty < 0 && current > 0 && Math.abs(qty) / current > 0.25))) s.push(notifyStmt(env, 'stock_unusual', `Large stock ${kind}: ${p.title}`, `${qty} ${unit === 'metre' ? 'm' : 'pieces'} by ${user.name}${note ? ': ' + note : ''}`, `#/inventory/${id}`));
+    if (kind !== 'receive' && (big || (qty < 0 && current > 0 && Math.abs(qty) / current > 0.25))) s.push(notifyStmt(env, 'stock_unusual', `Large stock ${kind}: ${p.title}`, `${qty} ${unit === 'metre' ? 'm' : 'pieces'} by ${user.name}${note ? ': ' + note : ''}`, `#/stock/${id}`));
     try { await DB.batch(s); } catch (e) { if (/CHECK/i.test(e.message)) throw new Bad(409, 'There is not that much in stock. Stock cannot go below zero.'); throw e; }
     await stockAlerts(env, [id]);
     return json({ ok: true });
   }
   if (route === '/thaans' && m === 'POST') {
     need(user, 'inventory');
+    if (metreMode(await getSettings(env))) throw new Bad(410, ONE_WAY);
     const b = await body(req), id = int(b.product_id, 1);
     const p = await DB.prepare('SELECT title FROM products WHERE id = ?').bind(id).first();
     if (!p) throw new Bad(404, 'That product does not exist.');

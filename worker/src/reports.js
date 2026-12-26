@@ -1,6 +1,6 @@
 /* Dashboard, analytics and finance figures. Every number is computed from stored orders, payments,
    stock and visits for the chosen range (Pakistan days). Nothing is estimated unless labelled. */
-import { range, DAY, csv, can, getSettings, phoneKey } from './lib.js';
+import { range, DAY, csv, can, getSettings, phoneKey, metreMode, perMetre } from './lib.js';
 
 const LIVE = "o.status NOT IN ('cancelled')";            // orders that count as sales (refunds are subtracted separately)
 const OPEN = "('pending', 'confirmed', 'processing', 'ready')";
@@ -63,10 +63,11 @@ async function customersBlock(env, R) {
 async function inventoryBlock(env, user) {
   const S = await getSettings(env), low = Number(S.low_stock) || 0, lowM = Number(S.low_stock_m) || 0;
   const [p, t] = await env.DB.batch([
-    env.DB.prepare("SELECT id, title, code, article, quality, colour, colour_hex, grade, stock, stock_m, price_pkr, price_per_m, cost_price, cost_per_m FROM products WHERE status = 'active'"),
+    env.DB.prepare("SELECT id, title, code, article, quality, colour, colour_hex, grade, stock, stock_m, length_m, price_pkr, price_per_m, cost_price, cost_per_m FROM products WHERE status = 'active'"),
     env.DB.prepare("SELECT t.product_id, t.grade, t.metres_left, t.cost_per_m FROM thaans t JOIN products p ON p.id = t.product_id WHERE p.status = 'active' AND t.metres_left > 0")
   ]);
   const P = p.results, T = t.results;
+  if (metreMode(S)) P.forEach(x => { x.price_per_m = perMetre(x); });   // in metres every shade is sold by the metre
   const metres = r2(P.reduce((s, x) => s + x.stock_m, 0)), pieces = P.reduce((s, x) => s + x.stock, 0);
   const retail = Math.round(P.reduce((s, x) => s + x.stock * x.price_pkr + x.stock_m * (x.price_per_m || 0), 0));
   let cost = 0, costed = 0;

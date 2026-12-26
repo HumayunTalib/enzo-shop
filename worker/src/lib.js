@@ -234,13 +234,14 @@ export async function stockAlerts(env, ids) {
   ids = [...new Set(ids.filter(Boolean))];
   if (!ids.length) return;
   const S = await getSettings(env), low = Number(S.low_stock) || 0, lowM = Number(S.low_stock_m) || 0;
-  const rows = (await env.DB.prepare(`SELECT id, title, stock, stock_m, price_per_m FROM products WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'active'`).bind(...ids).all()).results;
+  const rows = (await env.DB.prepare(`SELECT id, title, stock, stock_m, price_per_m, price_pkr, length_m FROM products WHERE id IN (${ids.map(() => '?').join(',')}) AND status = 'active'`).bind(...ids).all()).results;
   const stmts = [];
   for (const p of rows) {
+    if (metreMode(S)) p.price_per_m = perMetre(p);   // in metres every shade is sold by the metre
     const out = p.stock <= 0 && (!p.price_per_m || p.stock_m < 1);
     const isLow = !out && (p.stock <= low && (!p.price_per_m || p.stock_m <= lowM));
     if (!out && !isLow) continue;
-    const kind = out ? 'out_of_stock' : 'low_stock', link = `#/inventory/${p.id}`;
+    const kind = out ? 'out_of_stock' : 'low_stock', link = `#/stock/${p.id}`;
     const seen = await env.DB.prepare("SELECT 1 FROM notifications WHERE kind = ? AND link = ? AND at > datetime('now', '-1 day')").bind(kind, link).first();
     if (!seen) stmts.push(notifyStmt(env, kind, out ? `${p.title} is out of stock` : `${p.title} is running low`, out ? 'No pieces or metres left to sell.' : `${p.stock} pieces${p.price_per_m ? `, ${p.stock_m} m` : ''} left.`, link));
   }
@@ -342,6 +343,16 @@ export function metreSaleStmts(env, productId, qty, orderIdSql, orderArg, note) 
   return [
     DB.prepare(`INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) SELECT ?2, a.id, 'sale', 'metre', -a.take, ${orderIdSql.replace('?', '?3')}, ?4, 'website' FROM (${ALLOC}) a WHERE a.take > 0`).bind(qty, productId, orderArg, note),
     DB.prepare(`INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, order_id, note, user) SELECT ?2, NULL, 'sale', 'metre', -x.rest, ${orderIdSql.replace('?', '?3')}, ?4, 'website' FROM (SELECT ROUND(?1 - COALESCE((SELECT SUM(metres_left) FROM thaans WHERE product_id = ?2 AND metres_left > 0), 0), 2) AS rest) x WHERE x.rest > 0`).bind(qty, productId, orderArg, note),
+    DB.prepare(`UPDATE thaans SET metres_left = ROUND(metres_left - a.take, 2) FROM (${ALLOC}) a WHERE thaans.id = a.id AND a.take > 0`).bind(qty, productId)
+  ];
+}
+/* The same, for fabric that leaves without a shop order (issued by hand, a count correction, a bespoke order):
+   metres come off the oldest lots first, then off metres on no lot, each part logged with its lot. */
+export function takeStmts(env, productId, qty, { kind, reason = '', note = '', user = '', tailoringId = null }) {
+  const DB = env.DB;
+  return [
+    DB.prepare(`INSERT INTO stock_moves (product_id, thaan_id, kind, reason, unit, qty, tailoring_id, note, user) SELECT ?2, a.id, ?3, ?4, 'metre', -a.take, ?5, ?6, ?7 FROM (${ALLOC}) a WHERE a.take > 0`).bind(qty, productId, kind, reason, tailoringId, note, user),
+    DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, reason, unit, qty, tailoring_id, note, user) SELECT ?2, NULL, ?3, ?4, 'metre', -x.rest, ?5, ?6, ?7 FROM (SELECT ROUND(?1 - COALESCE((SELECT SUM(metres_left) FROM thaans WHERE product_id = ?2 AND metres_left > 0), 0), 2) AS rest) x WHERE x.rest > 0").bind(qty, productId, kind, reason, tailoringId, note, user),
     DB.prepare(`UPDATE thaans SET metres_left = ROUND(metres_left - a.take, 2) FROM (${ALLOC}) a WHERE thaans.id = a.id AND a.take > 0`).bind(qty, productId)
   ];
 }

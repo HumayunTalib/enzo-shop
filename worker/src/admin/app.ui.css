@@ -407,22 +407,20 @@ a.hrow:hover span:first-child { text-decoration: underline; }
 .suite-live a { display: inline; padding: 0; color: var(--side-t); font-size: 12px; text-decoration: underline; }
 .suite-live a:hover { background: none; }
 
-/* Stock count: big, plain controls */
-.stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
-.stock-card { margin: 0; }
-.stock-card.dirty { box-shadow: 0 0 0 2px var(--blue); }
-.stock-h { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-.stock-h img { border-radius: 8px; object-fit: cover; }
-.stock-h h3 { margin: 0; font-size: 17px; }
-.swatch.big { width: 44px; height: 44px; border-radius: 8px; display: inline-block; flex: none; }
-.stock-t { width: 100%; border-collapse: collapse; }
-.stock-t th, .stock-t td { padding: 6px 4px; text-align: left; vertical-align: middle; }
-.stock-t thead th { font-size: 12px; color: var(--mute); font-weight: 600; }
-.stock-t tbody th { font-size: 14px; }
-.stock-t input { width: 100%; min-width: 60px; font-size: 18px; padding: 8px; text-align: center; }
-.step { display: flex; align-items: center; gap: 4px; }
-.step button { min-width: 40px; height: 42px; font-size: 20px; padding: 0; }
-.step input { width: 64px; }
+/* Fabric stock: receiving form, colour list, cancelled rows */
+.rcv-g { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.rcv-g > div { min-width: 0; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 10px; }
+.cols { width: 100%; border-collapse: collapse; }
+.cols th, .cols td { padding: 5px 6px; text-align: left; }
+.cols th:last-child, .cols td:last-child { width: 38%; }
+.cols input { margin: 0; text-align: right; }
+.rcv-t { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.big-btn { min-height: 46px; padding-inline: 26px; }
+tr.void td { opacity: .55; } tr.void b { text-decoration: line-through; }
+tfoot th { border-top: 1px solid var(--line); color: var(--ink); } tfoot th.num { text-align: right; }
+.note-c { border-left: 3px solid var(--blue); font-size: 13.5px; } .note-c p, .note-c ul { margin: 0; } .note-c ul { padding-left: 18px; }
+@media (max-width: 820px) { .rcv-g { grid-template-columns: 1fr; gap: 12px; } .rcv-t .big-btn { width: 100%; } }
 .big-btn { width: 100%; margin-top: 8px; padding: 12px; font-size: 16px; }
 
 /* ================= Dec 25: modern, minimal theme =================
@@ -507,9 +505,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--blue-bg); b
 .login-art { background: #111318; }
 .login-art p { color: #A9AFBA; }
 
-/* Stock count: row labels wrap inside the card, so the metres box is never pushed under the next card */
-.stock-t { table-layout: fixed; }
-.stock-t th { white-space: normal; }
-.stock-t tbody th { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); }
-.stock-t tbody th .sub { display: block; color: var(--mute); font-size: 12px; font-weight: 400; }
-.stock-t th:last-child, .stock-t td:last-child { width: 38%; }
+/* figures are never cut off, and "m" (metres) is never shown as a capital M */
+.kpi .k-v { white-space: normal; overflow: visible; text-overflow: clip; font-size: clamp(17px, 1.65vw, 24px); }
+.kv dd { white-space: nowrap; }
+.section-h .muted, tfoot th { text-transform: none; letter-spacing: 0; } tfoot th { font-size: 13px; }
+.pick input[type=radio] { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; } .pick .check { white-space: nowrap; align-items: center; }
+.range + .tools, .kpis + .note-c { margin-top: 12px; }
+@media (max-width: 820px) { .kpi .k-v { font-size: 18px; } .tbl td:has(> .swatch) { min-width: 140px; } }

@@ -93,8 +93,6 @@ ok(r.status === 200 && P().stock_m === 10 && thaan() === 0, 'its refund goes bac
 console.log('\nOther checks');
 const idx = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'orders'").all().map(i => i.name);
 ok(!idx.some(n => /channel/.test(n)), 'MEDIUM M2: no index on orders.channel; till reports scan every order with date(created_at, +5 hours)', idx);
-const grid = fs.readFileSync(new URL('./src/stock-sheet.js', import.meta.url), 'utf8');
-ok(/metres_left = 0 WHERE product_id = \? AND \? <= 0/.test(grid), 'DEFECT M1: a stock count only resets thaans when the shade reaches 0 m, so thaans can disagree with the count', true);
 
 console.log(`\n${pass} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

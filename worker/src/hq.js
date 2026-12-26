@@ -1,7 +1,8 @@
 /* ENZO HQ: customer accounts, ENZO Bespoke, tailoring settings, system health and security.
    Part of the existing admin at /secure-admin-portal. Every route checks the staff member's
    permission on the server, and every change is written to the audit log in the same transaction. */
-import { Bad, json, text, longText, int, body, csv, esc, money, auditStmt, need, can, getSettings, metreMode, pieceLen } from './lib.js';
+import { Bad, json, text, longText, int, body, csv, esc, money, auditStmt, need, can, getSettings, metreMode, pieceLen, takeStmts } from './lib.js';
+import { ensureStock } from './stock.js';
 import { CATEGORIES, T_STATUS, FIELDS, designs, bespokeSettings, cleanMeasurements, checkoutSettings } from './account.js';
 import { saveImage } from './admin.js';
 import { hqRewards, membershipSettings } from './rewards.js';
@@ -199,11 +200,14 @@ export async function hqApi(req, env, route, m, user) {
       const s = [];
       // fabric leaves stock when the order reaches "Fabric allocated" (or skips past it): one piece per suit.
       if (ti >= FLOW.indexOf('allocated') && !o.fabric_allocated) {
-        if (!o.product_id) throw new Bad(409, 'The fabric product was deleted. Allocate fabric by hand in Inventory, then note it here.');
+        if (!o.product_id) throw new Bad(409, 'The fabric product was deleted. Issue the fabric by hand in Stock issuance, then note it here.');
         // with metre stock, each suit takes one piece length of metres from the shade's pool
         const fab = await DB.prepare('SELECT length_m FROM products WHERE id = ?').bind(o.product_id).first(), metres = metreMode(await getSettings(env)) ? Math.round(o.suits * pieceLen(fab || {}) * 100) / 100 : 0;
-        s.push(metres ? DB.prepare(`UPDATE products SET stock_m = ROUND(stock_m - ?, 2), updated_at = ${nowSql} WHERE id = ?`).bind(metres, o.product_id) : DB.prepare(`UPDATE products SET stock = stock - ?, updated_at = ${nowSql} WHERE id = ?`).bind(o.suits, o.product_id),
-          DB.prepare("INSERT INTO stock_moves (product_id, kind, unit, qty, tailoring_id, note, user) VALUES (?, 'sale', ?, ?, ?, ?, ?)").bind(o.product_id, metres ? 'metre' : 'piece', metres ? -metres : -o.suits, OID, 'Bespoke ' + o.ref, user.username),
+        // metres come off the oldest lots, like a sale, so the bespoke order carries their cost and supplier
+        if (metres) { await ensureStock(env); s.push(DB.prepare(`UPDATE products SET stock_m = ROUND(stock_m - ?, 2), updated_at = ${nowSql} WHERE id = ?`).bind(metres, o.product_id), ...takeStmts(env, o.product_id, metres, { kind: 'sale', tailoringId: OID, note: 'Bespoke ' + o.ref, user: user.username })); }
+        else s.push(DB.prepare(`UPDATE products SET stock = stock - ?, updated_at = ${nowSql} WHERE id = ?`).bind(o.suits, o.product_id),
+          DB.prepare("INSERT INTO stock_moves (product_id, kind, unit, qty, tailoring_id, note, user) VALUES (?, 'sale', 'piece', ?, ?, ?, ?)").bind(o.product_id, -o.suits, OID, 'Bespoke ' + o.ref, user.username));
+        s.push(
           DB.prepare('UPDATE tailoring_orders SET fabric_allocated = ? WHERE id = ?').bind(o.suits, OID));
       }
       const msg = text(b.note, 300);
@@ -224,9 +228,10 @@ export async function hqApi(req, env, route, m, user) {
       // fabric goes back on sale only if it was taken and not yet cut
       const back = o.fabric_allocated && FLOW.indexOf(o.status) < FLOW.indexOf('cutting') && o.product_id;
       // put back exactly what was taken, in the unit it was taken in (pieces, or metres once stock is counted in metres)
-      if (back) for (const t of (await DB.prepare("SELECT unit, -SUM(qty) AS q FROM stock_moves WHERE tailoring_id = ? AND kind = 'sale' GROUP BY unit").bind(OID).all()).results.filter(t => t.q > 0))
+      if (back) for (const t of (await DB.prepare("SELECT unit, thaan_id, -SUM(qty) AS q FROM stock_moves WHERE tailoring_id = ? AND kind = 'sale' GROUP BY unit, thaan_id").bind(OID).all()).results.filter(t => t.q > 0))
         s.push(DB.prepare(`UPDATE products SET ${t.unit === 'metre' ? 'stock_m = ROUND(stock_m + ?, 2)' : 'stock = stock + ?'}, updated_at = ${nowSql} WHERE id = ?`).bind(t.q, o.product_id),
-          DB.prepare("INSERT INTO stock_moves (product_id, kind, unit, qty, tailoring_id, note, user) VALUES (?, 'release', ?, ?, ?, ?, ?)").bind(o.product_id, t.unit, t.q, OID, 'Bespoke ' + o.ref + ' cancelled', user.username));
+          ...(t.thaan_id ? [DB.prepare('UPDATE thaans SET metres_left = ROUND(metres_left + ?, 2) WHERE id = ?').bind(t.q, t.thaan_id)] : []),
+          DB.prepare("INSERT INTO stock_moves (product_id, thaan_id, kind, unit, qty, tailoring_id, note, user) VALUES (?, ?, 'release', ?, ?, ?, ?, ?)").bind(o.product_id, t.thaan_id, t.unit, t.q, OID, 'Bespoke ' + o.ref + ' cancelled', user.username));
       s.push(DB.prepare("INSERT INTO tailoring_events (order_id, status, text, user) VALUES (?, 'cancelled', ?, ?)").bind(OID, 'Cancelled: ' + reason, user.username),
         note(env, o.account_id, `${o.ref} cancelled`, reason, `/account/#bespoke/${o.ref}`),
         A('Cancelled bespoke order', 'bespoke', o.ref, `${label}: ${reason}${back ? `, ${o.fabric_allocated} pieces back in stock` : o.fabric_allocated ? ', fabric already cut, not restocked' : ''}`));
