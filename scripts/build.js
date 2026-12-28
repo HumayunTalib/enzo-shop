@@ -146,8 +146,8 @@ const qualities = [...new Set(products.map(p => p.quality))].map(name => ({ name
 const colours = [...new Set(products.map(p => p.colour))].map(c => ({ colour: c, name: `${c} unstitched fabric`, url: `/collections/${slugify(c)}-unstitched-fabric/`, items: products.filter(p => p.colour === c) })).filter(c => c.items.length > 1);
 
 // Articles sold as one listing: every grid shows one card for the article, and its colours are chosen on the product page.
-// None by default: every colour has its own card. Name an article in S.one_listing to join its colours into one card.
-const ONE = new Set(Array.isArray(S.one_listing) ? S.one_listing : []);
+// Moses is one card with its colours inside; every other article has a card for each colour. S.one_listing overrides the list.
+const ONE = new Set(Array.isArray(S.one_listing) ? S.one_listing : ['Moses']);
 const isOne = p => !!p.article && ONE.has(p.article);
 const listed = items => items.reduce((o, p) => {
   if (!isOne(p)) return o.concat(p);
