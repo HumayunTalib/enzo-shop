@@ -273,6 +273,7 @@ const makeOptions = p => {
 // > mill guarantee bar > how it works > shop by colour > questions.
 const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u : '';
 const featured = qualities.find(q => RESTOCKED.has(q.name)) || qualities[0];
+const restockedNow = !!featured && RESTOCKED.has(featured.name) && featured.items.some(p => p.status === 'available');   // never say "Restocked" while it is sold out
 const ayrishLink = featured ? featured.url : '/collections/all/';
 const pvQ = qualities.find(q => q !== featured && /pv/i.test(q.name)) || qualities.find(q => q !== featured);
 // Slides come from admin > Homepage & content > Home page slides (exported as S.slides). Before they are first saved the
@@ -299,7 +300,7 @@ const carousel = !slides.length ? '' : `<!-- SECTION: hero carousel (swipe, arro
 <div class="hc-m">${slidePic(s, i)}</div></div>`).join('')}</div>
 ${many ? `<div class="hc-c"><button type="button" class="hc-a" data-prev aria-label="Previous slide">&#8249;</button><div class="hc-d">${slides.map((s, i) => `<button type="button" data-go-slide="${i}" aria-label="Show slide ${i + 1}"${i ? '' : ' aria-current="true"'}></button>`).join('')}</div><button type="button" class="hc-a" data-next aria-label="Next slide">&#8250;</button><button type="button" class="hc-a hc-pp" data-pause aria-label="Pause slides">&#10074;&#10074;</button></div>` : ''}</section>`;
 const tiles = [
-  featured && { t: featured.name, s: 'Matte 90:10 PV · Restocked', href: featured.url, img: '/img/tiles/ayrish.webp', alt: 'A fold of matte navy fabric' },
+  featured && { t: featured.name, s: 'Matte 90:10 PV' + (restockedNow ? ' · Restocked' : ''), href: featured.url, img: '/img/tiles/ayrish.webp', alt: 'A fold of matte navy fabric' },
   pvQ && { t: `${pvQ.name} suiting`, s: 'Textured weaves · Made by ENZO', href: pvQ.url, img: '/img/tiles/pv-blend.webp', alt: 'Close-up of textured charcoal suiting fabric' },
   { t: 'Wash &amp; Wear', s: '196-thread · Ask for shades', href: esc(wa('Hi ENZO, I would like to see your 196-thread wash & wear shades.')), ext: true, img: '/img/tiles/wash-wear.webp', alt: 'A stack of folded wash and wear fabric in light shades' },
   { t: 'All fabric', s: `${products.length} colours · ${qualities.length} qualities`, href: '/collections/all/', img: '/img/tiles/all-fabric.webp', alt: 'Folded black, navy and olive fabric tied in kraft paper' }
@@ -316,7 +317,7 @@ page({
 <p class="hi-p">Shalwar kameez fabric from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest} a piece. Reserve online, we confirm the piece is yours, then you pay by ${payBy}.</p></div>
 <ul class="hi-f"><li><b>${products.filter(p => p.status === 'available').length}</b>colours in stock</li>${MO ? '<li><b>By the metre</b>cut to the length you need</li>' : `<li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li>`}</ul></div></section>
 <!-- SECTION: featured restocked fabric -->
-${featured ? qRow(featured, `Restocked: ${esc(featured.name)}`, about(featured.name).intro) : ''}
+${featured ? qRow(featured, `${restockedNow ? 'Restocked: ' : ''}${esc(featured.name)}`, about(featured.name).intro) : ''}
 <!-- SECTION: fabric categories -->
 <section class="wrap sec cats" aria-labelledby="cats-h"><div class="sec-h"><h2 class="h" id="cats-h">Shop by fabric</h2></div><ul class="grid4 tiles">${tiles.map(t => `<li class="tile"><a href="${t.href}"${t.ext ? ' target="_blank" rel="noopener"' : ''}><span class="pic"><img src="${t.img}" alt="${esc(t.alt)}" width="800" height="1000" loading="lazy" decoding="async"></span><span class="t">${t.t}</span><span class="sp">${t.s}</span><span class="cta">${t.ext ? 'Ask on WhatsApp' : 'Shop now'}</span></a></li>`).join('')}</ul></section>
 <!-- SECTION: other qualities -->
