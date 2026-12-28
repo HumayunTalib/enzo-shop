@@ -517,7 +517,7 @@ body { background: var(--bg); color: var(--ink); }
 .gal img, .gal video { border-radius: 14px; }
 .info .h.big-h { font-size: clamp(36px, 4vw, 56px); }
 .info .price { font-family: var(--font-display); font-size: 30px; font-weight: 400; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.info .price .badge { font-family: Figtree, system-ui, sans-serif; font-size: 13px; }
+.info .price .badge, .sw-l .badge { font-family: Figtree, system-ui, sans-serif; font-size: 13px; }
 .info dl { background: var(--paper); border: 1px solid theme('colors.line'); border-radius: 16px; padding: 4px 18px; }
 .info dl div:last-child { border-bottom: 0; }
 .info dd { font-weight: 500; text-align: right; }
