@@ -101,6 +101,31 @@ ok(r.status === 200 && M(2) === before - 4 && Math.abs(lots() - (l0 - 4)) < 0.00
 p = (await call('GET', '/pnl?product=2', undefined, owner)).d; ok(p.revenue === 2700 && p.cost === 1502, 'and its fabric shows in the profit', [p.revenue, p.cost]);
 r = await call('POST', `/bespoke/BSP-261226-TEST/cancel`, { reason: 'changed mind' }, owner); if (r.status === 404) r = await call('POST', `/bespoke/${T}/cancel`, { reason: 'changed mind' }, owner);
 ok(r.status === 200 && M(2) === before && Math.abs(lots() - l0) < 0.001, 'cancelled before cutting: back on the same lot', [r.d, M(2), lots()]);
+db.exec(`INSERT INTO tailoring_orders (ref, account_id, request_key, product_id, fabric, suits, package, package_price, tailoring_total, fabric_total, total, measurements, customer, fabric_allocated) VALUES ('BSP-261226-OLD1', 1, 'k2', 3, '{}', 1, 'designer', 3200, 3200, 3569, 6769, '{}', '{}', 1)`);
+const p0 = (await call('GET', '/pnl', undefined, owner)).d;
+db.exec("INSERT INTO stock_moves (product_id, kind, unit, qty, tailoring_id) SELECT 3, 'sale', 'piece', -1, id FROM tailoring_orders WHERE ref = 'BSP-261226-OLD1'");
+p = (await call('GET', '/pnl', undefined, owner)).d; ok(p.tailoring - p0.tailoring === 3200 && p.revenue - p0.revenue === 3569 && Math.round((p.metres - p0.metres) * 100) === 400, 'an older bespoke order issued as a piece counts its fabric as well as its tailoring', [p0.revenue, p.revenue, p.metres]);
+console.log('\nB quality and defective');
+const off = (id, g) => (one('SELECT metres FROM stock_off WHERE product_id = ? AND grade = ?', id, g) || { metres: 0 }).metres, offLog = (id, g) => one('SELECT ROUND(COALESCE(SUM(qty), 0), 2) q FROM stock_off_moves WHERE product_id = ? AND grade = ?', id, g).q;
+db.exec(`INSERT INTO products (id, slug, code, title, article, quality, colour, colour_hex, price_pkr, price_per_m, length_m) VALUES (4,'f16-a','F16-003','F16 Sky','F16','F16','Sky','#6D93CD',2700,675,4),(5,'f16-b','F16-004','F16 Cream','F16','F16','Cream','#F6EFD7',2700,675,4)`);
+r = await call('POST', '/receiving', { batch: uuid(), type: 'dyeing', supplier_id: D.id, cost_per_m: '100', fabric_cost_per_m: '300', received_on: day, lines: [{ product_id: 4, metres: '620.5', metres_b: '4', metres_d: '2.75' }, { product_id: 5, metres: '0', metres_b: '60', metres_d: '16.1' }] }, owner);
+ok(r.status === 200 && r.d.metres === 703.35 && r.d.total === 70335, 'a delivery with A, B and defective; the bill covers every metre', r.d);
+ok(M(4) === 620.5 && off(4, 'B') === 4 && off(4, 'D') === 2.75 && M(5) === 0 && off(5, 'B') === 60 && off(5, 'D') === 16.1, 'each quality on its own balance, also with no A quality at all');
+r = await call('POST', '/pos/sale', { order_uuid: uuid(), lines: [{ product_id: 5, metres: '4' }], payments: [{ method: 'cash', amount: 2700 }] }, owner); ok(r.status !== 200 && off(5, 'B') === 60, 'the till cannot sell B or defective', r.status);
+r = await call('POST', '/issue', { product_id: 5, grade: 'D', reason: 'damage', metres: '20' }, inv); ok(r.status === 409, 'defective never below zero', r.d);
+const l1 = (await call('GET', '/pnl', undefined, owner)).d.losses; r = await call('POST', '/issue', { product_id: 5, grade: 'D', reason: 'damage', metres: '6.1' }, inv);
+ok(r.status === 200 && off(5, 'D') === 10 && (await call('GET', '/pnl', undefined, owner)).d.losses - l1 === 2440, 'defective thrown away is a loss at cost', r.d);
+r = await call('POST', '/stock/4/quality', { from: 'A', to: 'D', metres: '10.5', note: 'stain' }, inv); ok(r.status === 200 && M(4) === 610 && off(4, 'D') === 13.25 && (await call('GET', '/pnl', undefined, owner)).d.losses - l1 === 2440, 'A found defective moves across and is not a loss by itself', r.d);
+r = await call('POST', '/stock/4/quality', { from: 'B', to: 'A', metres: '99' }, inv); ok(r.status === 409 && off(4, 'B') === 4 && M(4) === 610, 'cannot move more than there is', r.d);
+r = await call('POST', '/stock/4/quality', { from: 'B', to: 'A', metres: '4' }, inv); ok(r.status === 200 && off(4, 'B') === 0 && M(4) === 614, 'B back to A');
+r = await call('POST', '/stock/5/correct', { grade: 'B', counted: '58', was: 60, note: 'measured' }, inv); ok(r.status === 200 && off(5, 'B') === 58 && M(5) === 0, 'B corrected on its own');
+const r5 = one('SELECT id FROM receipts WHERE product_id = 5').id;
+r = await call('POST', '/issue', { product_id: 5, grade: 'B', reason: 'supplier_return', receipt_id: r5, metres: '8' }, inv); ok(r.status === 200 && off(5, 'B') === 50, 'B returned to the dyeing unit', r.d);
+r = await call('POST', `/receiving/${r5}/cancel`, { reason: 'wrong' }, inv); ok(r.status === 409 && off(5, 'B') === 50, 'a used delivery cannot be cancelled', r.d);
+await call('POST', '/receiving', { batch: uuid(), type: 'dyeing', supplier_id: D.id, received_on: day, lines: [{ product_id: 5, metres: '3', metres_b: '2' }] }, owner); r = await call('POST', `/receiving/${one('SELECT MAX(id) i FROM receipts').i}/cancel`, { reason: 'twice' }, inv);
+ok(r.status === 200 && M(5) === 0 && off(5, 'B') === 50, 'cancelling an entry takes back every quality', [r.d, M(5), off(5, 'B')]);
+ok([4, 5].every(i => ['B', 'D'].every(g => Math.abs(off(i, g) - offLog(i, g)) < 0.001)), 'B and defective balances = their log');
+r = await call('GET', '/stock/5', undefined, owner); ok(r.d.product.b === 50 && r.d.moves.some(v => v.grade === 'D'), 'the colour page shows all three');
 agree('at the end');
 
 console.log('\nReports and who sees what');
@@ -109,7 +134,7 @@ const st = (await call('GET', '/stock', undefined, owner)).d; ok(st.articles.fla
 for (const [n, u] of [['stock', '/stock/report?format=csv'], ['receiving', '/receiving?format=csv'], ['issues', '/issue?format=csv'], ['profit', '/pnl?format=csv'], ['colour log', '/stock/1?format=csv'], ['supplier', `/suppliers/${D.id}?format=csv`]]) { r = await call('GET', u, undefined, owner); ok(r.status === 200 && typeof r.d === 'string', 'CSV: ' + n, r.d); }
 await call('POST', '/users', { username: 'kash', name: 'Kash', role: 'cashier', password: 'cashier-pass-1' }, owner); 
 db.exec('PRAGMA user_version'); const kk = await call('POST', '/login', { username: 'kash', password: 'cashier-pass-1' });
-if (kk.cookie) { const a = JSON.stringify([(await call('GET', '/stock', undefined, kk.cookie)).d, (await call('GET', '/receiving', undefined, kk.cookie)).d, (await call('GET', '/suppliers', undefined, kk.cookie)).d, (await call('GET', `/suppliers/${D.id}`, undefined, kk.cookie)).d, (await call('GET', '/stock/1', undefined, kk.cookie)).d]); ok(!/"(cost_per_m|fabric_cost_per_m|avg_cost|value|total|cost|vendor_cost|dyeing_cost|greige_value)":/.test(a), 'a Cashier never receives cost figures', a.match(/"[a-z_]*(cost|value|total)[a-z_]*":[^,]*/g)); ok((await call('GET', '/pnl', undefined, kk.cookie)).status === 403, 'nor the profit report'); }
+if (kk.cookie) { const a = JSON.stringify([(await call('GET', '/stock', undefined, kk.cookie)).d, (await call('GET', '/receiving', undefined, kk.cookie)).d, (await call('GET', '/suppliers', undefined, kk.cookie)).d, (await call('GET', `/suppliers/${D.id}`, undefined, kk.cookie)).d, (await call('GET', '/stock/1', undefined, kk.cookie)).d]); ok(!/"(cost_per_m|fabric_cost_per_m|avg_cost|off_value|value|total|cost|vendor_cost|dyeing_cost|greige_value)":/.test(a), 'a Cashier never receives cost figures', a.match(/"[a-z_]*(cost|value|total)[a-z_]*":[^,]*/g)); ok((await call('GET', '/pnl', undefined, kk.cookie)).status === 403, 'nor the profit report'); }
 else ok(false, 'cashier login', kk);
 console.log(`\n${pass} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
