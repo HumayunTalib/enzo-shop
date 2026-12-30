@@ -125,7 +125,7 @@ fs.writeFileSync(at('dist', '.nojekyll'), '');
 
 /* ---------- images: photos if there are any, woven artwork if not ---------- */
 function weave(p) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 800" width="640" height="800"><defs><pattern id="w" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="${p.colour_hex}"/><path d="M0 4h8M8 12h8" stroke="#fff" stroke-opacity=".22" stroke-width="6"/><path d="M4 8v8M12 0v8" stroke="#000" stroke-opacity=".22" stroke-width="6"/></pattern></defs><rect width="640" height="800" fill="url(#w)"/><text x="40" y="750" font-family="Inter,Arial,sans-serif" font-weight="700" font-size="44" fill="#fff">${esc(p.quality)}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 800" width="640" height="800"><defs><pattern id="w" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="${p.colour_hex}"/><path d="M0 4h8M8 12h8" stroke="#fff" stroke-opacity=".22" stroke-width="6"/><path d="M4 8v8M12 0v8" stroke="#000" stroke-opacity=".22" stroke-width="6"/></pattern></defs><rect width="640" height="800" fill="url(#w)"/></svg>`;
 }
 products.forEach(p => {
   const dir = at('images', 'products', p.slug);
@@ -291,7 +291,8 @@ const shortSpec = p => {
   const width = /^(\d+)\s*inch/i.exec(s.width || '');
   return [blend, width ? `${width[1]}&Prime;${/more|\+/i.test(s.width) ? '+' : ''} wide` : '', MO ? '' : `${p.length_m || 4} m`].filter(Boolean).join(' · ');
 };
-const inStockFirst = items => [...items].sort((a, b) => (b.status === 'available') - (a.status === 'available'));   // keeps the admin panel's order within each half
+// in-stock shades first, then by collection (Signature, Matte, Core), keeping the admin panel's order within each
+const inStockFirst = items => [...items].sort((a, b) => (b.status === 'available') - (a.status === 'available') || tierRank(tierOf(a).slug) - tierRank(tierOf(b).slug));
 const sizes = '(min-width:1200px) 25vw, (min-width:700px) 33vw, 50vw';
 // the line under the title: the collection's own words, or PV and the checked finish or weave
 const subOf = p => tierOf(p).card || ['PV Blend', p.finish || (specOf(p).weave ? specOf(p).weave + ' weave' : '')].filter(Boolean).join(' · ');
@@ -387,7 +388,7 @@ page({
   body: `${carousel}
 <!-- SECTION: intro (the page's one h1) -->
 <section class="hi"><div class="wrap hi-g"><div><h1 class="hi-h">Men&rsquo;s unstitched fabric, sold by the ${MO ? 'metre' : 'whole piece'}.</h1>
-<p class="hi-p">Every ENZO fabric is a ${COMP}, from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest}${MO ? '' : ' a piece'}. Reserve online, we confirm the ${MO ? 'fabric' : 'piece'} is yours, then you pay by ${payBy}.</p></div>
+<p class="hi-p">${COMP} shalwar kameez fabric from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest}${MO ? '' : ' a piece'}. Reserve online, we confirm the ${MO ? 'fabric' : 'piece'} is yours, then you pay by ${payBy}.</p></div>
 <ul class="hi-f"><li><b>${products.filter(p => p.status === 'available').length}</b>shades in stock</li>${MO ? '<li><b>By the metre</b>cut to the length you need</li>' : `<li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li>`}</ul></div></section>
 <!-- SECTION: collections -->
 <section class="wrap sec cats" aria-labelledby="cats-h"><div class="sec-h"><div><p class="eyebrow">${COMP}</p><h2 class="h" id="cats-h">Collections</h2></div><a class="t-learn" href="/collections/">All collections${chev}</a></div>${tileList(tiles)}</section>
