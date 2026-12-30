@@ -44,14 +44,27 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
     if (shots) await p.screenshot({ path: path.join(shots, 'done-390.png'), fullPage: true });
     console.log('reservation ok');
 
-    // Home page: rows are filled, a swatch names and keeps its colour, and the button opens the quick view on that colour.
+    // Every grid ends on a full row at 2, 3 and 4 columns, and in each row the titles, PV lines and prices start on the same line.
+    for (const [w, h] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+      await p.setViewportSize({ width: w, height: h });
+      for (const u of ['/', '/collections/all/', '/collections/', '/collections/by-shade/', ...await p.$$eval('.nav a, .drawer .big a', l => l.map(a => a.getAttribute('href')).filter(h => h.startsWith('/collections/')))]) {
+        await p.goto(base + u);
+        const bad = await p.$$eval('ul.grid', gs => gs.flatMap(g => {
+          const cs = [...g.children].filter(c => c.offsetParent), cols = getComputedStyle(g).gridTemplateColumns.split(' ').length, out = [];
+          if (cs.length % cols) out.push(`${cs.length} cards in ${cols} columns`);
+          for (let i = 0; i < cs.length; i += cols) for (const k of ['.t', '.sp', '.p']) { const tops = cs.slice(i, i + cols).map(c => c.querySelector(k)).filter(Boolean).map(e => Math.round(e.getBoundingClientRect().top)); if (new Set(tops).size > 1) out.push(`row ${i / cols + 1}: ${k} not aligned`); }
+          for (const im of g.querySelectorAll('.pic')) { const r = im.getBoundingClientRect(); if (Math.abs(r.width / r.height - 0.8) > 0.02) out.push('a photo is not 4:5'); }
+          return out;
+        }));
+        assert.deepStrictEqual(bad, [], `${u} at ${w}px`);
+      }
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
     await p.goto(base + '/');
-    for (const n of await p.$$eval('.coll .row', l => l.map(r => [...r.children].filter(c => c.offsetParent).length))) assert(n >= 3, 'a home page row has only ' + n + ' cards');
-    const card = p.locator('.card[data-card]').first(), sw = card.locator('[data-sw]').nth(1), name = await sw.getAttribute('data-name');
-    await sw.click(); assert.strictEqual(await card.locator('[data-sw-name]').textContent(), name);
-    await card.locator('[data-qv]').click(); await p.waitForSelector('#qv[open]');
-    assert((await p.textContent('#qv .sw-l')).includes(name)); await p.click('[data-qv-add=""]'); await p.waitForSelector('#bag .line');
-    assert(!/twira/i.test(await p.content())); console.log('home cards and quick view ok');
+    assert(await p.$$eval('.top .nav a', l => l.length) <= 5, 'the top menu has more than 5 links');
+    assert(!(await p.$('.card [data-qv], .card .badge, .card [data-sw]')), 'cards still carry buttons, badges or swatches');
+    await p.locator('.coll a.card-a[href^="/products/"]:visible').first().click(); await p.waitForSelector('[data-add]'); await p.click('[data-add]'); await p.waitForSelector('#bag .line');
+    assert(!/twira/i.test(await p.content())); console.log('menu, grids and cards ok');
 
     // A piece that sells while it is in someone's bag must drop out.
     await p.route('**/products.json', async r => { const j = await (await r.fetch()).json(); j.find(x => x.slug === 'moses-navy').status = 'sold'; r.fulfill({ json: j }); });
@@ -62,7 +75,7 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
     await ctx.close();
     if (shots) for (const [w, h] of [[390, 844], [1440, 900]]) {
       const q = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
-      for (const [n, u] of [['home', '/'], ['collection', '/collections/pv-blend/'], ['product', '/products/ayrish-navy/']]) {
+      for (const [n, u] of [['home', '/'], ['collection', '/collections/all/'], ['product', '/products/ayrish-navy/']]) {
         await q.goto(base + u, { waitUntil: 'networkidle' });
         await q.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } scrollTo(0, 0); });
         await q.screenshot({ path: path.join(shots, `${n}-${w}.png`), fullPage: true });

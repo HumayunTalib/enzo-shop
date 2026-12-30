@@ -63,6 +63,7 @@ const specOf = p => {
   });
   const gaps = SPEC_KEYS.filter(k => !ok[k] && !(k === 'length' && p.length_m));
   if (gaps.length) pending.add(`${p.article || p.quality}: ${gaps.join(', ')}`);
+  if (!ok.fibre) ok.fibre = COMP;   // every ENZO fabric is a PV blend (owner, Dec 30 2026); still listed above until the admin spec has it
   return ok;
 };
 const bankRows = bank.iban || bank.account_no ? [['Bank', bank.name], ['Account title', bank.account_title], ['Account no', bank.account_no], ['IBAN', bank.iban]].filter(r => r[1]) : [];
@@ -148,7 +149,38 @@ const img = (im, alt, { cls = '', eager = false, sizes = '(min-width:900px) 25vw
 
 const video = (v, cls = '') => `<video${cls ? ` class="${cls}"` : ''} src="${esc(v.src)}" poster="${esc(v.poster)}" width="720" height="1280" controls playsinline preload="none" aria-label="${esc(v.title)}"><track kind="captions" srclang="en" label="English" src="${esc(v.captions)}"></video>`;
 
-const qualities = [...new Set(products.map(p => p.quality))].map(name => ({ name, url: `/collections/${slugify(name)}/`, items: products.filter(p => p.quality === name) }));
+/* ---------- collections: every fabric is a Poly-Viscose (PV) blend, so collections group fabric by line, never by fibre ----------
+   data/taxonomy.json names each collection and the articles in it. An article it does not name gets a collection called after
+   its quality, as before, so a new quality still gets its own page by itself. */
+const TAX = fs.existsSync(at('data', 'taxonomy.json')) ? readJson('taxonomy.json') : {};
+const COMP = TAX.composition || 'Poly-Viscose (PV) Blend';
+const TIERS = (TAX.collections || []).filter(t => t && t.name && /^[a-z0-9-]+$/.test(t.slug || '') && Array.isArray(t.articles));
+const SEASON_NAMES = ['Year-Round', 'Summer', 'Winter'];
+const tierOf = p => TIERS.find(t => t.articles.includes(p.article)) || { name: p.quality, slug: slugify(p.quality), card: '', intro: '', replaces: [], season: null };
+const tierRank = slug => { const i = TIERS.findIndex(t => t.slug === slug); return i < 0 ? 99 : i; };
+products.forEach(p => { p.collection = tierOf(p).name; });
+const qualities = [...new Set(products.map(p => tierOf(p).slug))].sort((a, b) => tierRank(a) - tierRank(b)).map(slug => {
+  const items = products.filter(p => tierOf(p).slug === slug), t = tierOf(items[0]);
+  return { ...t, url: `/collections/${slug}/`, items, season: SEASON_NAMES.includes(t.season) ? t.season : null };
+});
+// old collection addresses (one per quality, and any a collection lists under "replaces") forward to the new pages
+const MOVED = new Map();
+qualities.forEach(q => [...(q.replaces || []), ...q.items.map(p => `/collections/${slugify(p.quality)}/`)].forEach(u => { if (/^\/collections\/[a-z0-9-]+\/$/.test(u) && u !== q.url) MOVED.set(u, q.url); }));
+const moved = u => MOVED.get(u) || u;
+// shade families for the By Shade page: by the colour name in data/taxonomy.json, otherwise by the colour code
+const FAM = TAX.shades || {};
+const FAMILIES = [...Object.keys(FAM), 'Neutrals', 'Earth Tones', 'Deep Hues'].filter((f, i, a) => a.indexOf(f) === i);
+function famByHex(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (!mx || d / mx < .3) return 'Neutrals';
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360;
+  return h >= 15 && h <= 70 ? 'Earth Tones' : 'Deep Hues';
+}
+const famOf = p => Object.keys(FAM).find(f => Array.isArray(FAM[f]) && FAM[f].includes(p.colour)) || famByHex(p.colour_hex);
+const families = FAMILIES.map(name => ({ name, slug: slugify(name), items: products.filter(p => famOf(p) === name) })).filter(f => f.items.length);
+// seasons show only once the owner has set them in data/taxonomy.json; nothing is guessed
+const seasons = SEASON_NAMES.map(name => ({ name, slug: slugify(name), items: products.filter(p => qualities.find(q => q.slug === tierOf(p).slug).season === name) })).filter(s => s.items.length);
+const fibreText = s => /polyester.?viscose|\bPV\b/i.test(s || '') ? COMP : s;
 
 // a page per colour, for colours with more than one fabric
 const colours = [...new Set(products.map(p => p.colour))].map(c => ({ colour: c, name: `${c} unstitched fabric`, url: `/collections/${slugify(c)}-unstitched-fabric/`, items: products.filter(p => p.colour === c) })).filter(c => c.items.length > 1);
@@ -171,18 +203,22 @@ const I = {
   search: icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), user: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>'), bag: icon('<path d="M5 8h14l1 13H4L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>')
 };
 const company = [['About', '/pages/about/'], ['Payment & delivery', '/pages/payment-delivery/'], ['Returns', '/pages/returns/'], ['Privacy', '/pages/privacy/'], ['Terms', '/pages/terms/']];
-const menu = [['Shop all', '/collections/all/'], ['Fabric in Lahore', '/mens-unstitched-fabric-lahore/'], ...qualities.map(q => [q.name, q.url]), ...(ACCOUNTS ? [['Bespoke tailoring', '/bespoke/'], ['My account', '/account/']] : []), ['Contact', '/pages/contact/']];
+// the top menu: four or five words, nothing else. Everything else lives in the footer and the phone menu.
+const NAV = [['Collections', '/collections/'], ['All Fabrics', '/collections/all/'], ['By Shade', '/collections/by-shade/'], ...(seasons.length ? [['By Season', '/collections/by-season/']] : []), ['About', '/pages/about/']];
+const EXTRA = [...(ACCOUNTS ? [['Bespoke tailoring', '/bespoke/'], ['My account', '/account/']] : []), ['Fabric in Lahore', '/mens-unstitched-fabric-lahore/'], ['Contact', '/pages/contact/']];
+const menu = [...NAV.filter(([, u]) => u !== '/pages/about/'), ...EXTRA];
+const navOn = (h, url) => h === url || (h === '/collections/' && /^\/collections\/[a-z0-9-]+\/$/.test(url) && qualities.some(q => q.url === url)) || (h === '/collections/by-shade/' && /-unstitched-fabric\/$/.test(url));
 const links = l => l.map(([t, u]) => `<li><a href="${u}">${esc(t)}</a></li>`).join('');
 const org = { '@context': 'https://schema.org', '@type': 'OnlineStore', '@id': S.site + '/#store', name: 'ENZO Textiles', url: S.site + '/', logo: S.site + '/img/favicon-512.png', email: S.email, telephone: '+' + S.whatsapp, sameAs: [insta, 'https://enzolhr.com/'], parentOrganization: { '@id': 'https://enzolhr.com/#organization' }, address: { '@type': 'PostalAddress', streetAddress: 'ENZO Tower, Plot 17, Main Westwood Road, Westwood Colony', addressLocality: 'Lahore', addressRegion: 'Punjab', addressCountry: 'PK' }, areaServed: { '@type': 'Country', name: 'Pakistan' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' } };
 const about = name => {
   const c = colours.find(x => x.name === name);
-  return c ? { title: `${c.colour} Unstitched Fabric for Men`, intro: `Men's unstitched fabric in ${c.colour.toLowerCase()}: ${c.items.map(p => `${p.article} (${p.finish ? p.finish.toLowerCase() : p.quality})`).join(' and ')}.` } : (S.collections && S.collections[name]) || {};
+  return c ? { title: `${c.colour} Unstitched Fabric for Men`, intro: `Men's unstitched fabric in ${c.colour.toLowerCase()}: ${[...new Set(c.items.map(p => `${p.article} (${tierOf(p).name})`))].join(' and ')}, all ${COMP}.` } : (S.collections && S.collections[name]) || {};
 };
 const crumbLd = list => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: list.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: S.site + u })) });
 const crumbs = list => `<nav class="muted crumbs" aria-label="Breadcrumb">${list.map(([name, u], i) => i < list.length - 1 ? `<a href="${u}">${esc(name)}</a> / ` : `<span aria-current="page">${esc(name)}</span>`).join('')}</nav>`;
 const faq = [
   ['Is the fabric stitched?', 'No. You receive unstitched fabric, ready for your tailor.'],
-  ['What is the fabric made of?', 'Each product page lists the fabric, finish, width and piece length. If you need another detail, ask us on WhatsApp before you pay and we will check it on the piece.'],
+  ['What is the fabric made of?', `Every ENZO fabric is a ${COMP}. Each product page lists the weave, finish, width and piece length we have checked. If you need another detail, ask us on WhatsApp before you pay and we will check it on the piece.`],
   ['Will a second piece match?', 'Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
@@ -219,10 +255,10 @@ ${[org, ...schema].map(ld).join('\n')}
 </head>
 <body data-cuts="${CUTS.join(',')}">
 <a class="skip" href="#main">Skip to content</a>
-<div class="announce" role="region" aria-label="Announcements"><p class="sr-only">${S.announcements.map(esc).join('. ')}</p><div class="mq" aria-hidden="true">${[0, 1].map(() => `<span class="mq-run">${S.announcements.map(a => `<span>${esc(a)}</span>`).join('')}</span>`).join('')}</div></div>
 <header class="top">
-  <button type="button" class="ico" data-open="menu" aria-label="Open menu">${I.menu}</button>
+  <button type="button" class="ico menu-b" data-open="menu" aria-label="Open menu">${I.menu}</button>
   <a class="logo" href="/" aria-label="ENZO Textiles, shop home"><img src="/img/logo.webp" alt="ENZO Textiles" width="320" height="122"></a>
+  <nav class="nav" aria-label="Main"><ul>${NAV.map(([t, u]) => `<li><a href="${u}"${navOn(u, url) ? ' aria-current="page"' : ''}>${esc(t)}</a></li>`).join('')}</ul></nav>
   <div class="top-r">${ACCOUNTS ? `<a class="ico" href="/account/" aria-label="My account">${I.user}</a>` : ''}<button type="button" class="ico" data-open="search" aria-label="Search">${I.search}</button><button type="button" class="ico" data-open="bag" aria-label="Open bag">${I.bag}<span class="count" data-count hidden></span></button></div>
 </header>
 <main id="main">
@@ -230,16 +266,16 @@ ${body}
 </main>
 <footer class="foot">
   <div class="wrap foot-g">
-    <div><img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122" loading="lazy"><p>Men's unstitched fabric, sold by the ${MO ? 'metre' : 'whole piece'}.</p></div>
+    <div><img src="/img/logo-white.webp" alt="ENZO Textiles" width="320" height="122" loading="lazy"><p>Men's unstitched ${COMP} fabric, sold by the ${MO ? 'metre' : 'whole piece'}.</p></div>
     <nav aria-label="Menu"><h2>Menu</h2><ul>${links(menu)}</ul></nav>
     <nav aria-label="Company"><h2>Company</h2><ul>${links(company)}</ul></nav>
     <div><h2>Talk to us</h2><ul><li><a href="${insta}" rel="noopener" target="_blank">@${S.instagram}</a></li><li><a href="https://wa.me/${S.whatsapp}" rel="noopener" target="_blank">WhatsApp ${S.phone_display}</a></li></ul></div>
   </div>
   <p class="wrap copy">© ${new Date().getFullYear()} ENZO Textiles · Trade & bulk fabric: <a href="https://enzolhr.com/">enzolhr.com</a></p>
 </footer>
-<dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(menu)}</ul><ul>${links(company)}</ul><div class="app-in" data-install hidden><p><b>ENZO app</b>Open the shop from your home screen, full screen.</p><button type="button" class="btn">Install the app</button></div></dialog>
+<dialog class="drawer left" id="menu" aria-label="Menu"><button type="button" class="ico x" data-close aria-label="Close menu">${I.close}</button><ul class="big">${links(NAV)}</ul><ul>${links([...EXTRA, ...company.filter(([, u]) => u !== '/pages/about/')])}</ul><div class="app-in" data-install hidden><p><b>ENZO app</b>Open the shop from your home screen, full screen.</p><button type="button" class="btn">Install the app</button></div></dialog>
 <dialog class="ios-help" id="ios-help" aria-label="Add ENZO to your home screen"><button type="button" class="ico x" data-close aria-label="Close">${I.close}</button><h2 class="h">Add ENZO to your home screen</h2><ol><li>Tap the Share button at the bottom of Safari.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. ENZO opens from your home screen like an app.</li></ol></dialog>
-<dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Colour, fabric or code, e.g. navy" autocomplete="off"><ul class="chips">${links([['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url])])}</ul><div id="results" aria-live="polite"></div></div></dialog>
+<dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Shade, collection or code, e.g. navy" autocomplete="off"><ul class="chips">${links([['All Fabrics', '/collections/all/'], ...qualities.map(q => [q.name, q.url]), ['By Shade', '/collections/by-shade/']])}</ul><div id="results" aria-live="polite"></div></div></dialog>
 <dialog class="drawer right" id="bag" aria-label="Bag"><button type="button" class="ico x" data-close aria-label="Close bag">${I.close}</button><h2 class="h">Your bag</h2><div data-bag></div><a class="btn" href="/bag/" data-bag-go hidden>Continue to reserve</a></dialog>
 <dialog class="drawer right qv" id="qv" aria-label="Choose a colour and length" data-src="/shades.json?v=${V}"><button type="button" class="ico x" data-close aria-label="Close">${I.close}</button><div data-qv-body></div></dialog>
 </body>
@@ -247,33 +283,42 @@ ${body}
 }
 
 /* ---------- product card ---------- */
-// One 4:5 photo, a stock badge, title, price, a short spec line and a thumb-sized button. data-ok keeps the in-stock wording
-// ("Restocked" or "In stock") when shop.js refreshes the badge from live stock.
+// One card per shade, in a fixed order: 4:5 photo, title, a short PV and finish line, price. No badges, swatches or buttons.
+// shortSpec stays for the quick view list (shades.json).
 const shortSpec = p => {
   const s = specOf(p), m = /(\d+)%\s*polyester,\s*(\d+)%\s*viscose/i.exec(s.blend || '');
   const blend = m ? `${m[1]}:${m[2]} PV` : /\(PV\)|polyester.?viscose/i.test(s.fibre || '') ? 'PV blend' : '';
   const width = /^(\d+)\s*inch/i.exec(s.width || '');
   return [blend, width ? `${width[1]}&Prime;${/more|\+/i.test(s.width) ? '+' : ''} wide` : '', MO ? '' : `${p.length_m || 4} m`].filter(Boolean).join(' · ');
 };
-const badge = (p, extra = '') => `<span class="badge${extra}${p.status === 'available' ? ' ok' : ''}" data-status="${p.slug}" data-ok="${okLabel(p)}">${p.status === 'available' ? okLabel(p) : label[p.status]}</span>`;
 const inStockFirst = items => [...items].sort((a, b) => (b.status === 'available') - (a.status === 'available'));   // keeps the admin panel's order within each half
-const suitLine = p => MO ? `<span class="len"><span data-suit="${p.slug}">${money(priceFor(p, CUTS[0]))}</span> for ${CUTS[0]} m, or your own length</span>` : '';
-const tailLine = p => BSP_ON && p.status === 'available' ? '<span class="tl">Unstitched or tailored to you</span>' : '';
-const sizes = '(min-width:900px) 25vw, 50vw';
-// The button opens the quick view (colour, length, add to bag); without JavaScript it is a plain link to the product page.
-const cta = (p, words, quick) => `<a class="cta" href="/products/${p.slug}/"${quick ? ` data-qv="${p.slug}"` : ''}><span>${words}</span><span class="sr-only">: ${esc(p.group ? p.article : p.title)}</span></a>`;
-// Swatches on a card: hover shows a colour, a tap or click keeps it. The readout names the colour shown.
-const swatches = p => `<div class="cs"><p class="cs-l"><b data-sw-name aria-live="polite">${esc(p.colour)}</b><span data-sw-st>${p.group.length} ${p.group.length === 1 ? 'colour' : 'colours'}</span></p><div class="cs-r" role="group" aria-label="${esc(p.article)} colours">${inStockFirst(p.group).map(x => `<button type="button" data-sw="${x.slug}" data-name="${esc(x.colour)}" data-img="${esc(x.images[0].small || x.images[0].src)}" data-st="${x.status}" data-per="${money(unitPrice(x))}" data-four="${money(priceFor(x, CUTS[0]))}" aria-pressed="${x.slug === p.slug}" aria-label="${esc(x.colour)}"><i style="background:${x.colour_hex}"></i></button>`).join('')}</div></div>`;
-// A card for a whole article says "In stock" while any colour is; sold-out is a matter for each colour, shown once it is chosen.
-const groupCard = (p, eager, quick) => `<li class="card${p.status === 'available' ? '' : ' off'}${p.group.every(x => x.status === 'sold') ? ' sold' : ''}" data-card data-article="${esc(p.article)}"><a class="card-a" href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.article} fabric in ${p.colour}`, { eager, sizes })}${p.status === 'available' ? `<span class="badge ok">${okLabel(p)}</span>` : `<span class="badge">${label[p.status]}</span>`}</span><span class="t">${esc(p.article)}</span><span class="sp">${shortSpec(p)}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span>${suitLine(p)}${tailLine(p)}</a>${swatches(p)}${cta(p, p.status === 'available' ? 'Choose a colour' : 'See the colours', quick)}</li>`;
-const card = (p, eager, quick = true) => p.group ? groupCard(p, eager, quick) : `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a class="card-a" href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager, sizes })}${p.images[1] ? img(p.images[1], '', { cls: 'alt', sizes }) : ''}${badge(p)}</span><span class="t">${esc(p.title)}</span><span class="sp">${shortSpec(p)}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span>${suitLine(p)}<span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span>${tailLine(p)}</a>${cta(p, p.status === 'available' ? 'Shop now' : 'View details', quick && p.status === 'available')}</li>`;
-// Home page rows are always filled: the article's own card, then its next shades one by one, in-stock shades first.
-const rowCards = (items, slots) => {
-  const all = inStockFirst(items), lead = listed(all);
-  if (lead.length >= slots) return lead.slice(0, slots);
-  if (all.length <= slots) return all;   // few enough to show each shade once
-  return lead.concat(all.filter(p => !lead.some(l => l.slug === p.slug)).slice(0, slots - lead.length));
-};
+const sizes = '(min-width:1200px) 25vw, (min-width:700px) 33vw, 50vw';
+// the line under the title: the collection's own words, or PV and the checked finish or weave
+const subOf = p => tierOf(p).card || ['PV Blend', p.finish || (specOf(p).weave ? specOf(p).weave + ' weave' : '')].filter(Boolean).join(' · ');
+// data-stk: shop.js shows "Sold out" or "Reserved" here from live stock, and hides it while the shade is in stock
+const card = (p, eager, cls = '') => `<li class="card${p.status === 'available' ? '' : ' off'}${cls}"><a class="card-a" href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${COMP} fabric`, { eager, sizes })}</span><span class="t">${esc(p.title)}</span><span class="sp">${esc(subOf(p))}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}<span class="st" data-stk="${p.slug}"${p.status === 'available' ? ' hidden' : ''}>${p.status === 'available' ? '' : label[p.status]}</span></span></a></li>`;
+// Quiet panels that complete the last row, so no grid ever ends ragged at 2, 3 or 4 columns. Facts are the shop's own policies.
+const FILL = [
+  { t: 'Ask for a shade', s: 'Photos on WhatsApp before you pay', href: wa('Hi ENZO, please send me photos of a shade before I order.'), ext: true },
+  { t: 'By the metre', s: 'Cut to your length from one roll', href: '/pages/terms/' },
+  ACCOUNTS ? { t: 'Tailored to you', s: 'ENZO Bespoke, to your measurements', href: '/bespoke/' } : { t: 'In Lahore', s: 'Delivery or pickup in Lahore', href: '/mens-unstitched-fabric-lahore/' }
+];
+const fillCard = (f, cls) => `<li class="card fill${cls}"><a class="card-a" href="${esc(f.href)}"${f.ext ? ' target="_blank" rel="noopener"' : ''}><span class="pic"><span class="fill-m" aria-hidden="true">ENZO</span></span><span class="t">${f.t}</span><span class="sp">${f.s}</span><span class="p"></span></a></li>`;
+// Columns: 2 on phones, 3 on tablets and small laptops, 4 from 1200 px (see .grid in styles.css). A home-page row shows one full
+// row (two on phones) and hides the rest; a full list keeps every card and ends on quiet panels. x2/x3/x4 hide an item at that count.
+const COLS = [2, 3, 4];
+function grid(items, { row = false, eager = 0 } = {}) {
+  const n = items.length, hide = items.map(() => []), fill = [[], [], []];
+  COLS.forEach(c => {
+    const target = row ? Math.max(c === 2 ? 4 : c, 0) : Math.ceil(n / c) * c, shown = Math.min(n, target);
+    for (let i = shown; i < n; i++) hide[i].push(c);
+    for (let k = 0; k < Math.min(target - shown, FILL.length); k++) fill[k].push(c);
+  });
+  const xs = list => list.map(c => ' x' + c).join('');
+  return `<ul class="grid${row ? ' row' : ''}">${items.map((it, i) => hide[i].length === COLS.length ? '' : typeof it === 'function' ? it(xs(hide[i])) : card(it, i < eager, xs(hide[i]))).join('')}${fill.map((on, k) => on.length ? fillCard(FILL[k], xs(COLS.filter(c => !on.includes(c)))) : '').join('')}</ul>`;
+}
+// Home page rows: the collection's in-stock shades first.
+const rowCards = items => inStockFirst(items);
 
 /* ---------- bespoke tailoring on a product page ---------- */
 // Every piece that can be reserved can also be stitched to the customer's measurements (ENZO Bespoke). The customer picks
@@ -293,13 +338,9 @@ const makeOptions = p => {
 };
 
 /* ---------- home ---------- */
-// Order: hero carousel > short intro (the page's one h1) > featured restocked Ayrish > fabric categories > other qualities
-// > mill guarantee bar > how it works > shop by colour > questions.
+// Order: hero carousel > short intro (the page's one h1) > collections > a row per collection
+// > mill guarantee bar > how it works > by shade > questions.
 const safeImg = u => typeof u === 'string' && /^\/[a-z0-9\/._-]+$/i.test(u) ? u : '';
-const featured = qualities.find(q => RESTOCKED.has(q.name)) || qualities[0];
-const restockedNow = !!featured && RESTOCKED.has(featured.name) && featured.items.some(p => p.status === 'available');   // never say "Restocked" while it is sold out
-const ayrishLink = featured ? featured.url : '/collections/all/';
-const pvQ = qualities.find(q => q !== featured && /pv/i.test(q.name)) || qualities.find(q => q !== featured);
 // Slides come from admin > Homepage & content > Home page slides (exported as S.slides). Before they are first saved the
 // export sends the defaults in data/slides.json, which this build also falls back to when it runs offline.
 const SLIDE_DEFAULTS = readJson('slides.json').slides;
@@ -307,7 +348,7 @@ const slides = (Array.isArray(S.slides) && S.slides.length ? S.slides : SLIDE_DE
   .filter(s => s && s.on !== false && s.headline && (safeImg(s.image) || /^[a-z-]+$/.test(s.builtin || '')))
   .map(s => ({
     tone: ['navy', 'ivory', 'charcoal'].includes(s.tone) ? s.tone : 'navy', k: esc(s.kicker || ''), h: esc(s.headline), p: esc(s.text || ''),
-    cta: esc(s.button || ''), href: s.link === 'whatsapp' ? esc(wa(s.wa_text || 'Hi ENZO')) : esc(/^\/[a-z0-9\/._-]*$/i.test(s.link || '') ? s.link : '/collections/all/'),
+    cta: esc(s.button || ''), href: s.link === 'whatsapp' ? esc(wa(s.wa_text || 'Hi ENZO')) : esc(/^\/[a-z0-9\/._-]*$/i.test(s.link || '') ? moved(s.link) : '/collections/all/'),
     ext: s.link === 'whatsapp', img: safeImg(s.image), img_m: safeImg(s.image_m), src: s.builtin ? '/img/carousel/' + s.builtin : '', alt: s.alt || ''
   }));
 // Photo boxes: 7:5 beside the words on a computer, 4:3 above them on a phone. A phone photo, when uploaded, is used below 900 px.
@@ -323,56 +364,84 @@ const carousel = !slides.length ? '' : `<!-- SECTION: hero carousel (swipe, arro
 <div class="hc-t">${s.k ? `<p class="hc-k">${s.k}</p>` : ''}<h2 class="hc-h">${s.h}</h2>${s.p ? `<p class="hc-p">${s.p}</p>` : ''}${s.ext && s.cta ? `<div class="hc-2"><a class="btn hc-b" href="/collections/all/">Shop fabric in stock</a><a class="hc-ask" href="${s.href}" target="_blank" rel="noopener">${s.cta}</a></div>` : s.cta ? `<a class="btn hc-b" href="${s.href}">${s.cta}</a>` : ''}</div>
 <div class="hc-m">${slidePic(s, i)}</div></div>`).join('')}</div>
 ${many ? `<div class="hc-c"><button type="button" class="hc-a" data-prev aria-label="Previous slide">&#8249;</button><div class="hc-d">${slides.map((s, i) => `<button type="button" data-go-slide="${i}" aria-label="Show slide ${i + 1}"${i ? '' : ' aria-current="true"'}></button>`).join('')}</div><button type="button" class="hc-a" data-next aria-label="Next slide">&#8250;</button><button type="button" class="hc-a hc-pp" data-pause aria-label="Pause slides">&#10074;&#10074;</button></div>` : ''}</section>`;
-const tiles = [
-  featured && { t: featured.name, s: 'Matte 90:10 PV' + (restockedNow ? ' · Restocked' : ''), href: featured.url, img: '/img/tiles/ayrish.webp', alt: 'A fold of matte navy fabric' },
-  pvQ && { t: `${pvQ.name} suiting`, s: 'Textured weaves · Made by ENZO', href: pvQ.url, img: '/img/tiles/pv-blend.webp', alt: 'Close-up of textured charcoal suiting fabric' },
-  // not in the online catalogue, so it is an enquiry, not a "Shop now"; it drops out by itself once a Wash & Wear quality is added in the admin
-  !qualities.some(q => /wash/i.test(q.name)) && { t: 'Wash &amp; Wear', s: '196-thread · Ask for shades', href: esc(wa('Hi ENZO, I would like to see your 196-thread wash & wear shades.')), ext: true, img: '/img/tiles/wash-wear.webp', alt: 'A stack of folded wash and wear fabric in light shades' },
-  { t: 'All fabric', s: `${products.length} colours · ${qualities.length} qualities`, href: '/collections/all/', img: '/img/tiles/all-fabric.webp', alt: 'Folded black, navy and olive fabric tied in kraft paper' }
-].filter(Boolean).sort((a, b) => !!a.ext - !!b.ext);
+const tileOf = q => { const first = inStockFirst(q.items)[0]; return { t: esc(q.name), s: `${q.items.length} ${q.items.length === 1 ? 'shade' : 'shades'} · ${esc(q.items[0].article || q.name)}`, href: q.url, img: safeImg(q.image) ? fp(q.image) : first.images[0].src, alt: q.image_alt || `${first.title}, ${COMP} fabric` }; };
+const tiles = [...qualities.map(tileOf), { t: 'All Fabrics', s: `${products.length} shades`, href: '/collections/all/', img: '/img/tiles/all-fabric.webp', alt: 'Folded black, navy and olive fabric tied in kraft paper' }];
+const tileHtml = (t, cls = '') => `<li class="card ctile${cls}"><a class="card-a" href="${t.href}"><span class="pic"><img src="${t.img}" alt="${esc(t.alt)}" width="800" height="1000" loading="lazy" decoding="async"></span><span class="t">${t.t}</span><span class="sp">${t.s}</span><span class="p">${COMP}</span></a></li>`;
+// four tiles sit 2 by 2 on phones and tablets and in one row from 900 px; any other count uses the product grid and its panels
+const tileList = list => list.length % 4 === 0 ? `<ul class="grid ctiles">${list.map(t => tileHtml(t)).join('')}</ul>` : grid(list.map(t => cls => tileHtml(t, cls)));
 const chev = '<span class="t-learn-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span>';
-const qRow = (q, title, intro) => {
-  const film = S.film && S.film.quality === q.name, cards = rowCards(q.items, film ? 3 : 4), n = cards.length + (film ? 1 : 0), none = !q.items.some(p => p.status === 'available');
-  const lines = [intro, none ? 'Sold out for now. Open a colour to be told when it is back.' : ''].filter(Boolean).join(' ');
-  return `<section class="wrap sec coll"><div class="sec-h"><div><h2 class="h">${title}</h2>${lines ? `<p class="sec-intro">${esc(lines)}</p>` : ''}</div><a class="t-learn" href="${q.url}">View all ${q.items.length} colours${chev}</a></div><ul class="row n${Math.min(n, 4)}">${film ? `<li class="card film"><span class="pic">${video(S.film)}</span><span class="t">${esc(S.film.title)}</span></li>` : ''}${cards.map((p, i) => card(p, q === featured && i < 2)).join('')}</ul></section>`;
+const introOf = q => q.intro || about(q.name).intro || '';
+const qRow = q => {
+  const film = S.film && q.items.some(p => p.quality === S.film.quality || p.article === S.film.quality), none = !q.items.some(p => p.status === 'available');
+  const lines = [introOf(q), none ? 'Sold out for now. Open a shade to be told when it is back.' : ''].filter(Boolean).join(' ');
+  const items = [...(film ? [cls => `<li class="card film${cls}"><span class="pic">${video(S.film)}</span><span class="t">${esc(S.film.title)}</span><span class="sp">${esc(q.name)} · ${COMP}</span><span class="p"></span></li>`] : []), ...rowCards(q.items)];
+  return `<section class="wrap sec coll"><div class="sec-h"><div><p class="eyebrow">${COMP}</p><h2 class="h">${esc(q.name)}</h2>${lines ? `<p class="sec-intro">${esc(lines)}</p>` : ''}</div><a class="t-learn" href="${q.url}">View all ${q.items.length} shades${chev}</a></div>${grid(items, { row: true, eager: q === qualities[0] ? 2 : 0 })}</section>`;
 };
-// one chip per shade: to its own page when several fabrics come in it, otherwise straight to the fabric. In-stock shades first.
-const shadeChips = [...new Set(products.map(p => p.colour))].map(c => {
-  const items = inStockFirst(products.filter(p => p.colour === c)), pg = colours.find(x => x.colour === c);
-  return { colour: c, hex: items[0].colour_hex, left: items.filter(p => p.status === 'available').length, url: pg ? pg.url : `/products/${items[0].slug}/` };
-}).sort((a, b) => !!b.left - !!a.left);
 const lowest = money(Math.min(...products.map(unitPrice))) + aMetre;
+const famDots = f => inStockFirst(f.items).filter((p, i, a) => a.findIndex(x => x.colour_hex.toLowerCase() === p.colour_hex.toLowerCase()) === i).slice(0, 6).map(p => `<i style="background:${p.colour_hex}"></i>`).join('');
+const famLinks = `<ul class="fams">${families.map(f => `<li><a href="/collections/by-shade/#${f.slug}"><span class="dots" aria-hidden="true">${famDots(f)}</span><b>${esc(f.name)}</b><span>${f.items.length} ${f.items.length === 1 ? 'shade' : 'shades'}</span></a></li>`).join('')}</ul>`;
 page({
-  url: '/', title: "Men's Unstitched Fabric Online, Lahore | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${lowest}${MO ? '' : ' a piece'}. Reserve on WhatsApp, pay by ${payBy}.`,
+  url: '/', title: "Men's Unstitched Fabric Online, Lahore | ENZO Textiles", desc: `Buy men's unstitched ${COMP} fabric online in Pakistan. From ${lowest}${MO ? '' : ' a piece'}. Reserve on WhatsApp, pay by ${payBy}.`,
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
   preload: !slides.length ? '' : slides[0].img ? (slides[0].img_m ? `<link rel="preload" as="image" href="${slides[0].img_m}" media="(max-width: 899px)"><link rel="preload" as="image" href="${slides[0].img}" media="(min-width: 900px)">` : `<link rel="preload" as="image" href="${slides[0].img}">`) : `<link rel="preload" as="image" href="${slides[0].src}-840.webp" imagesrcset="${slides[0].src}-840.webp 840w, ${slides[0].src}.webp 1400w" imagesizes="(min-width:900px) 58vw, 100vw">`,
   body: `${carousel}
 <!-- SECTION: intro (the page's one h1) -->
 <section class="hi"><div class="wrap hi-g"><div><h1 class="hi-h">Men&rsquo;s unstitched fabric, sold by the ${MO ? 'metre' : 'whole piece'}.</h1>
-<p class="hi-p">Shalwar kameez fabric from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest}${MO ? '' : ' a piece'}. Reserve online, we confirm the ${MO ? 'fabric' : 'piece'} is yours, then you pay by ${payBy}.</p></div>
-<ul class="hi-f"><li><b>${products.filter(p => p.status === 'available').length}</b>colours in stock</li>${MO ? '<li><b>By the metre</b>cut to the length you need</li>' : `<li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li>`}</ul></div></section>
-<!-- SECTION: featured restocked fabric -->
-${featured ? qRow(featured, `${restockedNow ? 'Restocked: ' : ''}${esc(featured.name)}`, about(featured.name).intro) : ''}
-<!-- SECTION: fabric categories -->
-<section class="wrap sec cats" aria-labelledby="cats-h"><div class="sec-h"><h2 class="h" id="cats-h">Shop by fabric</h2></div><ul class="grid4 tiles">${tiles.map(t => `<li class="tile"><a href="${t.href}"${t.ext ? ' target="_blank" rel="noopener"' : ''}><span class="pic"><img src="${t.img}" alt="${esc(t.alt)}" width="800" height="1000" loading="lazy" decoding="async"></span><span class="t">${t.t}</span><span class="sp">${t.s}</span><span class="${t.ext ? 'ask' : 'cta'}">${t.ext ? 'Ask on WhatsApp' : 'Shop now'}</span></a></li>`).join('')}</ul></section>
-<!-- SECTION: other qualities -->
-${[...qualities.filter(q => q !== featured)].sort((a, b) => b.items.some(p => p.status === 'available') - a.items.some(p => p.status === 'available')).map(q => qRow(q, esc(q.name), about(q.name).intro)).join('')}
+<p class="hi-p">Every ENZO fabric is a ${COMP}, from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest}${MO ? '' : ' a piece'}. Reserve online, we confirm the ${MO ? 'fabric' : 'piece'} is yours, then you pay by ${payBy}.</p></div>
+<ul class="hi-f"><li><b>${products.filter(p => p.status === 'available').length}</b>shades in stock</li>${MO ? '<li><b>By the metre</b>cut to the length you need</li>' : `<li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li>`}</ul></div></section>
+<!-- SECTION: collections -->
+<section class="wrap sec cats" aria-labelledby="cats-h"><div class="sec-h"><div><p class="eyebrow">${COMP}</p><h2 class="h" id="cats-h">Collections</h2></div><a class="t-learn" href="/collections/">All collections${chev}</a></div>${tileList(tiles)}</section>
+<!-- SECTION: one row per collection -->
+${qualities.map(q => qRow(q)).join('')}
 <!-- SECTION: mill guarantee bar -->
-<section class="trust" aria-label="The ENZO mill guarantee"><ul class="wrap trust-g"><li><b>Made by ENZO</b>Our PV blend suiting is made from yarn to finish by ENZO Textiles, Lahore.</li><li><b>Direct mill pricing</b>Finished from our own greige and sold direct to you.</li><li><b>${MO ? 'Cut to your length' : 'One piece, one buyer'}</b>We confirm on WhatsApp that the ${MO ? 'fabric' : 'piece'} is yours before you pay, then hold it for ${S.hold_hours} hours.</li><li><b>Delivery across Pakistan</b>Pay by ${payBy}, then we arrange delivery or pickup.</li></ul></section>
+<section class="trust" aria-label="The ENZO mill guarantee"><ul class="wrap trust-g"><li><b>Made by ENZO</b>Our Signature ${COMP} suiting is made from yarn to finish by ENZO Textiles, Lahore.</li><li><b>Direct mill pricing</b>Finished from our own greige and sold direct to you.</li><li><b>${MO ? 'Cut to your length' : 'One piece, one buyer'}</b>We confirm on WhatsApp that the ${MO ? 'fabric' : 'piece'} is yours before you pay, then hold it for ${S.hold_hours} hours.</li><li><b>Delivery across Pakistan</b>Pay by ${payBy}, then we arrange delivery or pickup.</li></ul></section>
 <!-- SECTION: how it works -->
-<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>${MO ? `Pick a colour and a length (${CUT_WORDS} or your own), then send the request on WhatsApp. It carries your reference, article code, shade, metres and total.` : 'Pick your piece and send the request on WhatsApp.'}</li><li><b>Pay by ${payBy}</b>We confirm the ${MO ? 'fabric' : 'piece'} is yours and hold it for ${S.hold_hours} hours. You transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>
-<!-- SECTION: shop by colour -->
-<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="shades">${shadeChips.map(c => `<li${c.left ? '' : ' class="none"'}><a href="${c.url}"><i style="background:${c.hex}"></i><span><b>${esc(c.colour)}</b>${c.left ? `${c.left} ${c.left === 1 ? 'fabric' : 'fabrics'}` : 'Sold out'}</span></a></li>`).join('')}</ul></section>
+<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>${MO ? `Pick a shade and a length (${CUT_WORDS} or your own), then send the request on WhatsApp. It carries your reference, article code, shade, metres and total.` : 'Pick your piece and send the request on WhatsApp.'}</li><li><b>Pay by ${payBy}</b>We confirm the ${MO ? 'fabric' : 'piece'} is yours and hold it for ${S.hold_hours} hours. You transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>
+<!-- SECTION: shop by shade -->
+<section class="wrap sec"><div class="sec-h"><h2 class="h">By shade</h2><a class="t-learn" href="/collections/by-shade/">All shades${chev}</a></div>${famLinks}</section>
 <!-- SECTION: questions -->
 ${faqHtml}`
 });
 
 /* ---------- collections ---------- */
-[{ name: 'Shop all', url: '/collections/all/', items: products }, ...qualities, ...colours].forEach(q => page({
-  url: q.url, title: about(q.name).title || `${q.name} fabric`, desc: `${about(q.name).intro || q.name + ' fabric from ENZO Textiles.'} From ${money(Math.min(...q.items.map(unitPrice)))}${aMetre}.`,
-  schema: [crumbLd([['Shop', '/'], [q.name, q.url]]), { '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: q.items.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${S.site}/products/${p.slug}/` })) }],
-  body: `<section class="wrap sec">${crumbs([['Shop', '/'], [q.name, q.url]])}<h1 class="h big-h">${esc(q.name)}</h1>${about(q.name).intro ? `<p class="intro">${esc(about(q.name).intro)}</p>` : ''}<p class="muted">${q.items.length} ${q.items.some(isOne) ? (q.items.length === 1 ? 'colour' : 'colours') : q.items.length === 1 ? 'piece' : 'pieces'}</p><ul class="grid4">${listed(q.items).map((p, i) => card(p, i < 2)).join('')}</ul></section>${faqHtml}`
+// Pages: Collections (one tile per collection), each collection, All Fabrics with collection and shade links as filters,
+// By Shade, By Season (once seasons are set), and a page per colour that more than one fabric comes in.
+const cTitle = n => `${n} ${n === 1 ? 'shade' : 'shades'}`;
+const head = (crumbList, eyebrow, h1, intro, n) => `${crumbs(crumbList)}<p class="eyebrow">${esc(eyebrow)}</p><h1 class="h big-h">${esc(h1)}</h1>${intro ? `<p class="intro">${esc(intro)}</p>` : ''}${n != null ? `<p class="muted count-l">${cTitle(n)}</p>` : ''}`;
+const filterChips = cur => `<nav class="filters" aria-label="Filter fabric"><ul class="chips">${[['All', '/collections/all/'], ...qualities.map(q => [q.name, q.url])].map(([t, u]) => `<li><a href="${u}"${u === cur ? ' aria-current="page"' : ''}>${esc(t)}</a></li>`).join('')}</ul><ul class="chips">${families.map(f => `<li><a href="/collections/by-shade/#${f.slug}">${esc(f.name)}</a></li>`).join('')}</ul></nav>`;
+const listLd = (items, extra = {}) => ({ '@context': 'https://schema.org', '@type': 'ItemList', ...extra, itemListElement: items.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${S.site}/products/${p.slug}/` })) });
+const from = items => `From ${money(Math.min(...items.map(unitPrice)))}${aMetre}.`;
+const groupedPage = ({ url, name, title, desc, intro, groups }) => page({
+  url, title, desc, schema: [crumbLd([['Shop', '/'], [name, url]]), listLd(groups.flatMap(g => g.items))],
+  body: `<section class="wrap sec">${head([['Shop', '/'], [name, url]], COMP, name, intro)}<nav class="jump" aria-label="${esc(name)}"><ul class="chips">${groups.map(g => `<li><a href="#${g.slug}">${esc(g.name)}</a></li>`).join('')}</ul></nav></section>
+${groups.map(g => `<section class="wrap sec grp" id="${g.slug}" aria-labelledby="${g.slug}-h"><div class="sec-h"><h2 class="h" id="${g.slug}-h">${esc(g.name)}</h2><p class="muted">${cTitle(g.items.length)}</p></div>${grid(inStockFirst(g.items))}</section>`).join('')}${faqHtml}`
+});
+
+page({
+  url: '/collections/', title: `Collections: ${COMP} Men's Unstitched Fabric`, desc: `ENZO collections of ${COMP} men's unstitched fabric: ${qualities.map(q => q.name).join(', ')}. ${from(products)}`,
+  schema: [crumbLd([['Shop', '/'], ['Collections', '/collections/']])],
+  body: `<section class="wrap sec">${head([['Shop', '/'], ['Collections', '/collections/']], COMP, 'Collections', `Every ENZO fabric is a ${COMP}, so we group it by line rather than by fibre. Each collection is one fabric in its own range of shades.`)}${tileList(tiles)}</section>
+<section class="wrap sec coll-l">${qualities.map(q => `<div class="coll-i"><h2 class="h"><a href="${q.url}">${esc(q.name)}</a></h2><p>${esc(introOf(q))}</p><p class="muted">${cTitle(q.items.length)} · ${from(q.items)}</p></div>`).join('')}</section>${faqHtml}`
+});
+page({
+  url: '/collections/all/', title: `All Fabrics: ${COMP} Men's Unstitched Fabric`, desc: `${about('Shop all').intro || `Every ENZO men's unstitched fabric, all ${COMP}.`} ${from(products)}`,
+  schema: [crumbLd([['Shop', '/'], ['All Fabrics', '/collections/all/']]), listLd(products)],
+  body: `<section class="wrap sec">${head([['Shop', '/'], ['All Fabrics', '/collections/all/']], COMP, 'All Fabrics', about('Shop all').intro, products.length)}${filterChips('/collections/all/')}${grid(inStockFirst(products), { eager: 2 })}</section>${faqHtml}`
+});
+qualities.forEach(q => page({
+  url: q.url, title: `${q.name} Collection: ${COMP} Men's Unstitched Fabric`, desc: `${introOf(q)} ${from(q.items)}`,
+  schema: [crumbLd([['Shop', '/'], ['Collections', '/collections/'], [q.name, q.url]]), listLd(q.items)],
+  body: `<section class="wrap sec">${head([['Shop', '/'], ['Collections', '/collections/'], [q.name, q.url]], COMP, q.name, introOf(q), q.items.length)}${filterChips(q.url)}${grid(inStockFirst(q.items), { eager: 2 })}</section>${faqHtml}`
 }));
+groupedPage({ url: '/collections/by-shade/', name: 'By Shade', title: `${COMP} Men's Fabric by Shade`, desc: `ENZO ${COMP} men's unstitched fabric by shade: ${families.map(f => f.name.toLowerCase()).join(', ')}. ${from(products)}`, intro: 'Every shade we stock, grouped into neutrals, earth tones and deeper hues.', groups: families });
+if (seasons.length) groupedPage({ url: '/collections/by-season/', name: 'By Season', title: `${COMP} Men's Fabric by Season`, desc: `ENZO ${COMP} men's unstitched fabric by season. ${from(seasons.flatMap(s => s.items))}`, intro: 'Our fabric grouped by the season it suits.', groups: seasons });
+colours.forEach(c => page({
+  url: c.url, title: about(c.name).title, desc: `${about(c.name).intro} ${from(c.items)}`,
+  schema: [crumbLd([['Shop', '/'], ['By Shade', '/collections/by-shade/'], [c.colour, c.url]]), listLd(c.items)],
+  body: `<section class="wrap sec">${head([['Shop', '/'], ['By Shade', '/collections/by-shade/'], [c.colour, c.url]], COMP, c.colour, about(c.name).intro, c.items.length)}${grid(inStockFirst(c.items), { eager: 2 })}</section>${faqHtml}`
+}));
+// old collection addresses: a forwarding page, so saved links, ads and search results still land on the right collection
+MOVED.forEach((to, fromUrl) => out(fromUrl, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Moved | ENZO Textiles</title><meta name="robots" content="noindex"><link rel="canonical" href="${S.site}${to}"><meta http-equiv="refresh" content="0; url=${to}"></head><body><p><a href="${to}">This collection has moved. Continue</a></p></body></html>`));
 
 /* ---------- local page: men's unstitched fabric in Lahore (for local searches; facts only from the admin data and the info pages) ---------- */
 {
@@ -389,11 +458,11 @@ ${faqHtml}`
     schema: [crumbLd([['Shop', '/'], ['Lahore', url]]), { '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: inStock.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${S.site}/products/${p.slug}/` })) },
       { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: lqa.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }],
     body: `<!-- SECTION: intro -->
-<section class="wrap sec">${crumbs([['Shop', '/'], ['Lahore', url]])}<h1 class="h big-h">Men's unstitched fabric in Lahore</h1>
+<section class="wrap sec">${crumbs([['Shop', '/'], ['Lahore', url]])}<p class="eyebrow">${COMP}</p><h1 class="h big-h">Men's unstitched fabric in Lahore</h1>
 <p class="intro">Shalwar kameez and suiting fabric from ENZO Textiles, a Lahore textile business since 1996. We finish it from our own greige and sell it direct, ${MO ? 'by the metre' : 'by the whole 4 m piece'}, from ${lowest}.</p>
 <p class="lq-a"><a class="btn" href="/collections/all/">Shop now</a><a class="btn ghost" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent('Hi ENZO, I am in Lahore and would like to see your fabric.')}">Ask on WhatsApp</a></p></section>
 <!-- SECTION: in stock now -->
-<section class="wrap sec"><div class="sec-h"><div><h2 class="h">In stock now</h2><p class="sec-intro">${MO ? `${inStock.length} ${inStock.length === 1 ? 'colour' : 'colours'}, sold by the metre.` : `${inStock.length} pieces, each sold whole to one buyer.`}</p></div><a class="t-learn" href="/collections/all/">Shop all</a></div><ul class="grid4">${listed(inStock).map(p => card(p)).join('')}</ul></section>
+<section class="wrap sec"><div class="sec-h"><div><h2 class="h">In stock now</h2><p class="sec-intro">${MO ? `${inStock.length} ${inStock.length === 1 ? 'shade' : 'shades'}, sold by the metre.` : `${inStock.length} pieces, each sold whole to one buyer.`}</p></div><a class="t-learn" href="/collections/all/">Shop all</a></div>${grid(inStock)}</section>
 <!-- SECTION: ordering in Lahore -->
 <section class="how"><div class="wrap"><h2 class="h">Ordering in Lahore</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Delivery or pickup</b>We arrange delivery or pickup in Lahore once payment is confirmed.</li></ol></div></section>
 <!-- SECTION: local questions -->
@@ -405,26 +474,27 @@ ${faqHtml}`
 products.forEach(p => {
   const url = `/products/${p.slug}/`;
   const same = products.filter(x => x.article && x.article === p.article);
-  const free = listed(products.filter(x => x !== p && x.status === 'available' && !(isOne(p) && x.article === p.article)));
-  const more = [...free.filter(x => x.quality === p.quality).slice(0, 2), ...free.filter(x => x.quality !== p.quality)].concat(free.filter(x => x.quality === p.quality).slice(2)).slice(0, 4);
+  // more fabric: one shade from each other collection first, then more shades, in stock only
+  const key = x => x.article || x.slug, others = products.filter(x => x !== p && x.status === 'available' && key(x) !== key(p));
+  const more = [...others.filter((x, i, a) => a.findIndex(y => tierOf(y).slug === tierOf(x).slug) === i), ...others].filter((x, i, a) => a.indexOf(x) === i).slice(0, 4);
   const sp = specOf(p), length = p.length_m ? p.length_m + ' m' : sp.length;
-  const fabric = sp.fibre || '';
-  const rows = [fabric ? ['Fabric', fabric] : null, sp.weave ? ['Weave', sp.weave] : null, p.finish ? ['Finish', p.finish] : null, ['Colour', p.colour], sp.width ? ['Width', sp.width] : null, length ? ['Piece length', length] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Article code', p.code]].filter(Boolean);
+  const fabric = fibreText(sp.fibre || ''), tier = qualities.find(q => q.slug === tierOf(p).slug), trail = [['Shop', '/'], ['Collections', '/collections/'], [tier.name, tier.url], [p.title, url]];
+  const rows = [fabric ? ['Fabric', fabric] : null, ['Collection', tier.name], sp.weave ? ['Weave', sp.weave] : null, p.finish ? ['Finish', p.finish] : null, ['Colour', p.colour], sp.width ? ['Width', sp.width] : null, length ? ['Piece length', length] : null, p.pieces && p.status === 'available' ? ['In stock', p.pieces + (p.pieces === 1 ? ' piece' : ' pieces')] : null, ['Article code', p.code]].filter(Boolean);
   const care = sp.care ? sp.care.split(/\s*[;\n]\s*/).filter(Boolean) : [];
   const material = sp.blend && sp.fibre ? `${sp.fibre}, ${sp.blend}` : sp.fibre || about(p.quality).material;
   page({
     url, title: p.seo_title || `${p.title} Men's Unstitched Fabric`, desc: p.seo_desc || `${p.title}: ${about(p.quality).kind || p.quality + ' fabric'}. ${money(unitPrice(p))}${aMetre}. Reserve on WhatsApp and pay by ${payBy}.`, image: p.og, price: unitPrice(p), photos: p.images.map(i => S.site + i.src),
-    schema: [crumbLd([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]]), { '@context': 'https://schema.org', '@type': 'Product', name: `${p.title} Men's Unstitched Fabric`, brand: { '@type': 'Brand', name: 'ENZO Textiles' }, ...(p.article ? { inProductGroupWithID: slugify(p.article) } : {}), ...(material ? { material } : {}), audience: { '@type': 'PeopleAudience', suggestedGender: 'male' }, sku: p.code, description: p.description, color: p.colour, category: p.quality, additionalProperty: [...rows.filter(([a]) => ['Weave', 'Finish', 'Width', 'Piece length'].includes(a)).map(([name, value]) => ({ '@type': 'PropertyValue', name, value })), ...(care.length ? [{ '@type': 'PropertyValue', name: 'Care', value: care.join('; ') }] : [])], image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: unitPrice(p), ...(MO ? { priceSpecification: { '@type': 'UnitPriceSpecification', price: unitPrice(p), priceCurrency: 'PKR', referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MTR' } } } : {}), itemCondition: 'https://schema.org/NewCondition', seller: { '@id': S.site + '/#store' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' }, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
+    schema: [crumbLd(trail), { '@context': 'https://schema.org', '@type': 'Product', name: `${p.title} Men's Unstitched Fabric`, brand: { '@type': 'Brand', name: 'ENZO Textiles' }, ...(p.article ? { inProductGroupWithID: slugify(p.article) } : {}), ...(material ? { material } : {}), audience: { '@type': 'PeopleAudience', suggestedGender: 'male' }, sku: p.code, description: p.description, color: p.colour, category: `Men's unstitched fabric > ${COMP} > ${tier.name}`, additionalProperty: [...rows.filter(([a]) => ['Weave', 'Finish', 'Width', 'Piece length'].includes(a)).map(([name, value]) => ({ '@type': 'PropertyValue', name, value })), ...(care.length ? [{ '@type': 'PropertyValue', name: 'Care', value: care.join('; ') }] : [])], image: p.images.map(i => S.site + i.src), offers: { '@type': 'Offer', url: S.site + url, priceCurrency: 'PKR', price: unitPrice(p), ...(MO ? { priceSpecification: { '@type': 'UnitPriceSpecification', price: unitPrice(p), priceCurrency: 'PKR', referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: 'MTR' } } } : {}), itemCondition: 'https://schema.org/NewCondition', seller: { '@id': S.site + '/#store' }, hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: S.site + '/pages/returns/' }, availability: 'https://schema.org/' + (p.status === 'available' ? 'InStock' : p.status === 'sold' ? 'SoldOut' : 'OutOfStock') } }],
     body: `<section class="wrap prod"><div class="gal">${p.images.map((im, i) => img(im, (p.images.length >= 3 ? [`${p.title} fabric made up as a shalwar kameez, on a model`, `${p.title} fabric close-up`, `${p.title}, folded piece`] : [`${p.title}, ${p.quality} fabric`, `${p.title}, folded piece`])[Math.min(i, p.images.length >= 3 ? 2 : 1)], { eager: !i, sizes: '(min-width:900px) 50vw, 100vw' })).join('')}${p.video ? video(p.video) : ''}</div>
-<div class="info">${crumbs([['Shop', '/'], [p.quality, `/collections/${slugify(p.quality)}/`], [p.title, url]])}<h1 class="h big-h">${esc(isOne(p) ? p.article : p.title)}</h1><p class="price"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}${isOne(p) ? '' : ` <span class="badge in${p.status === 'sold' ? ' so' : ''}" data-status="${p.slug}">${label[p.status]}</span>`}</p>
+<div class="info">${crumbs(trail)}<h1 class="h big-h">${esc(isOne(p) ? p.article : p.title)}</h1><p class="price"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}${isOne(p) ? '' : ` <span class="badge in${p.status === 'sold' ? ' so' : ''}" data-status="${p.slug}">${label[p.status]}</span>`}</p>
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${isOne(p) ? `<p class="sw-l">Colour: <b>${esc(p.colour)}</b> <span class="badge in${p.status === 'sold' ? ' so' : ''}" data-status="${p.slug}">${label[p.status]}</span></p>` : ''}${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
-<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>${care.length ? `<div class="care"><h2>Care</h2><ul>${care.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+<dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : a === 'Collection' ? `<a href="${tier.url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>${care.length ? `<div class="care"><h2>Care</h2><ul>${care.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
 ${makeOptions(p)}<div class="buy-go"><button type="button" class="btn" data-add="${p.slug}" data-go="piece"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Add to bag' : label[p.status]}</button>${BSP_ON && p.status === 'available' ? ['standard', 'designer'].map(k => `<a class="btn" data-go="${k}" data-bsp="${p.slug}" href="/account/#bespoke/new_${p.slug}_${k}">${k === 'designer' ? 'Continue to design and measurements' : 'Continue to measurements'}</a>`).join('') : ''}</div>${p.status === 'available' ? `<ul class="buy-n"><li>${HOLD_NOTE}</li><li>${SEND_NOTE}</li></ul>` : ''}
 ${p.status === 'available' ? '' : `<a class="btn notify" href="${esc(wa(`Hi ENZO, please message me when ${p.title} (${p.code}) is back in stock.`))}" target="_blank" rel="noopener">Message me when it's back</a>`}<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>${ACCOUNTS ? `<p class="save-l"><a href="/account/save/?slug=${p.slug}">Save to my collection</a>${BSP_ON && p.status !== 'available' ? ` · <a href="/bespoke/">About ENZO Bespoke</a>` : BSP_ON ? ` · <a href="/bespoke/">How bespoke tailoring works</a>` : ''}</p>` : ''}
 <p class="note">Payment is by ${payBy}. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
 <div class="sticky-buy" data-sticky="${p.slug}" hidden><span><b>${esc(p.title)}</b><span><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span></span><button type="button" class="btn" data-sticky-add>Add to bag</button></div>
-<section class="wrap sec"><div class="sec-h"><h2 class="h">More fabric</h2><a href="/collections/all/">Shop all</a></div><ul class="row">${more.map(x => card(x)).join('')}</ul></section>`
+<section class="wrap sec"><div class="sec-h"><h2 class="h">More fabric</h2><a href="/collections/all/">All Fabrics</a></div>${grid(more, { row: true })}</section>`
   });
 });
 
@@ -479,7 +549,7 @@ ${B && B.enabled === false ? '<p class="note">Bespoke orders are paused for now.
 <section class="wrap sec bsp">${B && B.enabled === false ? '' : `<h2 class="h">Two ways to have it made</h2><div class="pk2">${pk('standard', 'Standard custom tailoring', 'Package A')}${pk('designer', 'Designer custom tailoring', 'Package B')}</div>`}
 <ol class="bsp-steps">${steps.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ol>
 <p class="note">Your measurements are private to your account. Each order keeps its own copy, so it is stitched exactly as you sent it.</p></section>
-${B && B.enabled === false ? '' : `<section class="wrap sec" id="tailor"><div class="sec-h"><div><h2 class="h">Choose a fabric to tailor</h2><p class="sec-intro">Every piece in stock can be stitched. Open one and choose Standard or Designer tailoring.</p></div></div><ul class="grid4">${listed(products.filter(p => p.status === 'available')).map((p, i) => card(p, i < 2, false)).join('')}</ul></section>`}`
+${B && B.enabled === false ? '' : `<section class="wrap sec" id="tailor"><div class="sec-h"><div><h2 class="h">Choose a fabric to tailor</h2><p class="sec-intro">Every piece in stock can be stitched. Open one and choose Standard or Designer tailoring.</p></div></div>${grid(products.filter(p => p.status === 'available'), { eager: 2 })}</section>`}`
   });
 }
 

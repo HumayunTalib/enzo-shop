@@ -2,7 +2,7 @@
    Keep PAGE in step with the pages scripts/build.js writes: a page missing here loads shop.js but is never counted. */
 
 // every shop page that loads shop.js, except /offline/ (shown by the app when there is no connection)
-export const PAGE = /^\/(|bag\/|bespoke\/|mens-unstitched-fabric-lahore\/|404\.html|account\/((register|login|forgot|verify|save|settings)\/)?|(collections|products|pages)\/[a-z0-9-]{1,80}\/)$/;
+export const PAGE = /^\/(|bag\/|bespoke\/|mens-unstitched-fabric-lahore\/|404\.html|collections\/|account\/((register|login|forgot|verify|save|settings)\/)?|(collections|products|pages)\/[a-z0-9-]{1,80}\/)$/;
 export const countedPath = path => PAGE.test(path);
 
 // user agents that announce themselves as robots or link previews

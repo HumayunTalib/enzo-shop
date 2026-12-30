@@ -1,0 +1,75 @@
+{
+  "_how": "How the shop groups its fabric. Every fabric is a Poly-Viscose (PV) Blend, so collections never split by fibre. Each article belongs to exactly one collection. 'card' is the short line under the title on product cards. 'season' stays null until the owner confirms it (Year-Round, Summer or Winter); the By Season page and its menu link appear only once at least one article has a season. 'shades' puts each colour name in one shade family; a colour not listed is placed by its colour code. An article not listed here gets a collection named after its quality, as before. 'image' is the picture on the collection's tile; without one the tile shows the first shade.",
+  "composition": "Poly-Viscose (PV) Blend",
+  "collections": [
+    {
+      "name": "Signature",
+      "slug": "signature",
+      "articles": [
+        "Moses"
+      ],
+      "card": "PV Blend · Plain weave",
+      "intro": "Moses, our Poly-Viscose (PV) Blend suiting, made by ENZO from yarn to finished fabric on shuttleless looms. Plain weave, 54 inches or wider, sold unstitched by the metre.",
+      "replaces": [
+        "/collections/pv-blend/"
+      ],
+      "season": null,
+      "image": "/images/products/moses-teal/2.webp",
+      "image_alt": "Close-up of Moses fabric in teal"
+    },
+    {
+      "name": "Matte",
+      "slug": "matte",
+      "articles": [
+        "Ayrish"
+      ],
+      "card": "PV Blend · Matte",
+      "intro": "Ayrish, a matte Poly-Viscose (PV) Blend of 90% polyester and 10% viscose for shalwar kameez. Plain weave, 54 inches or wider, sold unstitched by the metre.",
+      "replaces": [
+        "/collections/ayrish/"
+      ],
+      "season": null,
+      "image": "/img/tiles/ayrish.webp",
+      "image_alt": "A fold of matte navy fabric"
+    },
+    {
+      "name": "Core",
+      "slug": "core",
+      "articles": [
+        "F16"
+      ],
+      "card": "PV Blend · 55″ wide",
+      "intro": "F16, a Poly-Viscose (PV) Blend, 55 inches wide and sold unstitched by the metre.",
+      "replaces": [
+        "/collections/f16/"
+      ],
+      "season": null
+    }
+  ],
+  "shades": {
+    "Neutrals": [
+      "Black",
+      "Grey Black",
+      "Dark Charcoal",
+      "Dark Slate",
+      "Navy",
+      "Dark Navy",
+      "Deep Navy",
+      "Indigo"
+    ],
+    "Earth Tones": [
+      "Brown",
+      "Camel Brown",
+      "Golden Brown",
+      "Moss Brown"
+    ],
+    "Deep Hues": [
+      "Teal",
+      "Emerald",
+      "Plum",
+      "Forest Green",
+      "Dark Forest",
+      "Royal Blue"
+    ]
+  }
+}

@@ -36,7 +36,7 @@ function merchantFeed(products, S, specOf) {
       ['g:condition', 'new'],
       ['g:identifier_exists', 'no'],
       ['g:google_product_category', FABRIC],
-      ['g:product_type', `Men's unstitched fabric > ${p.quality}`],
+      ['g:product_type', `Men's unstitched fabric > Poly-Viscose (PV) Blend > ${p.collection || p.quality}`],
       ['g:item_group_id', slugify(p.article || p.quality)],
       ['g:color', p.colour],
       pv ? ['g:material', 'Polyester/Viscose'] : null

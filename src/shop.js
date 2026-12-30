@@ -256,6 +256,8 @@
     var add = $('[data-add]');
     all.forEach(function (p) {
       $$('[data-status="' + p.slug + '"]').forEach(function (e) { var ok = p.status === 'available'; e.textContent = ok && e.getAttribute('data-ok') || LABEL[p.status]; if (e.hasAttribute('data-ok')) e.classList.toggle('ok', ok); });
+      // product cards: a quiet "Sold out" or "Reserved" beside the price, hidden while the shade is in stock
+      $$('[data-stk="' + p.slug + '"]').forEach(function (e) { var ok = p.status === 'available', c = e.closest('.card'); e.hidden = ok; e.textContent = ok ? '' : LABEL[p.status]; if (c) c.classList.toggle('off', !ok); });
       // offline, the last build's list holds whole-suit prices, so a price a metre is only refreshed from the shop server
       if (live) $$('[data-price="' + p.slug + '"]').forEach(function (e) { e.textContent = money(p.price); });
       if (live && p.price_per_m) $$('[data-suit="' + p.slug + '"]').forEach(function (e) { e.textContent = money(cutTotal(p, CUTS[0])); });
