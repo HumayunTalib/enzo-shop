@@ -10,7 +10,7 @@ import { posApi } from './pos.js';
 import { accountApi, orderAccount, accountIdFor, checkoutSettings, bespokeSettings } from './account.js';
 import { hqApi } from './hq.js';
 import { twoStepOn, newTicket, useTicket, twoStepApi } from './twostep.js';
-import { stockApi } from './stock.js';
+import { stockApi, ensureStock } from './stock.js';
 import { siteApi, siteContent } from './site.js';
 import { logVisit } from './visitors.js';
 import { countedPath, countedMainPath, SITES, isBotUa, sourceOf, deviceOf } from './visit-rules.js';
@@ -324,11 +324,31 @@ async function clearStockOnce(env) {
   stockCleared = true;
 }
 
+/* One-time opening stock the owner asked for on 30 Dec 2026: 80 suits (320 m, A quality) of each shade that had never had
+   stock entered. It goes through Fabric receiving like any other entry, so it is logged and can be cancelled there. The fixed
+   batch name means it can only ever be saved once; a shade that already has stock or a receipt is left alone. */
+const OPENING = ['ayrish-black', 'ayrish-navy', 'moses-teal', 'moses-navy', 'moses-black', 'moses-plum', 'moses-forest-green', 'moses-brown', 'moses-royal-blue'];
+let openingTried = false;
+export async function openingStockOnce(env) {
+  if (openingTried) return;
+  openingTried = true;   // one try per server start: a problem here must never slow or break the shop
+  try {
+    if (await env.DB.prepare("SELECT 1 FROM settings WHERE key = 'opening_stock_20261230'").first()) return;
+    await ensureStock(env);
+    const rows = (await env.DB.prepare(`SELECT p.id FROM products p WHERE p.slug IN (${OPENING.map(() => '?').join(',')}) AND p.stock_m = 0 AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.product_id = p.id AND r.voided_at IS NULL) ORDER BY p.id`).bind(...OPENING).all()).results;
+    if (rows.length) await stockApi(new Request('https://shop.enzolhr.com/receiving', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      batch: 'opening-80-suits-20261230', type: 'dyeing', supplier_name: 'Source to confirm (Ayrish, Moses)', received_on: '2026-12-30',
+      ref: "80 suits a shade on the owner's instruction, 30 Dec. Source and cost to confirm.", lines: rows.map(r => ({ product_id: r.id, metres: '320' })) }) }), env, '/receiving', 'POST', OWNER);
+    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('opening_stock_20261230', ?)").bind(JSON.stringify({ at: new Date().toISOString(), shades: rows.length })).run();
+  } catch (e) { console.error('opening stock', e && e.message); }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
     try {
       await clearStockOnce(env);
+      if (!env.SKIP_ONE_TIME) await openingStockOnce(env);
       // enzolhr.com reaches this server only for its visit counter; anything else there is GitHub Pages' to answer
       if (SITES[url.hostname] === 'main') return path === '/api/hit' ? await hit(req, env, 'main') : await fetch(req);
       if (path === ADMIN || path.startsWith(ADMIN + '/')) return await adminRoute(req, env, path);
