@@ -68,6 +68,14 @@ const specOf = p => {
 const bankRows = bank.iban || bank.account_no ? [['Bank', bank.name], ['Account title', bank.account_title], ['Account no', bank.account_no], ['IBAN', bank.iban]].filter(r => r[1]) : [];
 const payBy = bankRows.length ? 'Raast or bank transfer' : 'Raast';
 
+/* ---------- suit lengths offered as one-tap choices (admin setting "cuts"); any other length can be typed ---------- */
+const CUTS = (Array.isArray(S.cuts) && S.cuts.length ? S.cuts : [4, 4.5, 5, 6]).map(Number).filter(n => n > 0 && n <= 20).sort((a, b) => a - b);
+const CUT_WORDS = CUTS.map(n => n + ' m').join(', ');
+// same sum as metrePrice() in worker/src/lib.js, so a length costs the same on a card, in the bag and on the order
+const priceFor = (p, m) => p.price_per_m ? Math.round(p.price_per_m * Math.round(m * 100) / 100) : Math.round(p.price_pkr * Math.round(m * 100) / Math.round((Number(p.length_m) || 4) * 100));
+const HOLD_NOTE = `We hold it for ${S.hold_hours} hours once we confirm on WhatsApp.`;
+const SEND_NOTE = 'Delivery or pickup is arranged once your payment is confirmed.';
+
 /* ---------- helpers ---------- */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -178,7 +186,7 @@ const faq = [
   ['Will a second piece match?', 'Shade can vary slightly between dye lots, so buy the pieces for one outfit together.'],
   ['How do I order?', 'Reserve the piece and send the request on WhatsApp. We confirm it is yours before you pay.'],
   ['How do I pay?', `By ${payBy}. Send us the screenshot after you pay.`],
-  ['How much fabric do I need?', MO ? 'We sell by the metre. Most suits need about 4 m; whether that is enough' : 'Pieces are 4 metres unless the product page says otherwise. Whether that is enough depends on your size and the cut. Send us your measurements on WhatsApp before you pay.'],
+  ['How much fabric do I need?', MO ? `We sell by the metre. Most suits need about 4 m, depending on your size and the cut. Choose ${CUT_WORDS} or type your own length. Not sure? Send us your measurements on WhatsApp before you pay.` : 'Pieces are 4 metres unless the product page says otherwise. Whether that is enough depends on your size and the cut. Send us your measurements on WhatsApp before you pay.'],
   ['Can I see more photos first?', 'Yes. Ask us on WhatsApp before you pay.']
 ];
 const faqHtml = `<section class="wrap sec faq"><h2 class="h">Questions</h2>${faq.map(([q, a], i) => `<div class="t-acc" data-open="false"><button type="button" class="t-acc-head" aria-expanded="false" aria-controls="faq${i}">${q}<span class="t-acc-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 6.5L8 10.5L12 6.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span></button><div class="t-acc-panel" id="faq${i}" role="region"><div class="t-acc-panel-inner"><p>${a}</p></div></div></div>`).join('')}</section>`;
@@ -209,7 +217,7 @@ ${index ? `<link rel="canonical" href="${canonical}">` : '<meta name="robots" co
 ${[org, ...schema].map(ld).join('\n')}
 <script src="/shop.js?v=${V}" defer></script>${head}
 </head>
-<body>
+<body data-cuts="${CUTS.join(',')}">
 <a class="skip" href="#main">Skip to content</a>
 <div class="announce" role="region" aria-label="Announcements"><p class="sr-only">${S.announcements.map(esc).join('. ')}</p><div class="mq" aria-hidden="true">${[0, 1].map(() => `<span class="mq-run">${S.announcements.map(a => `<span>${esc(a)}</span>`).join('')}</span>`).join('')}</div></div>
 <header class="top">
@@ -233,6 +241,7 @@ ${body}
 <dialog class="ios-help" id="ios-help" aria-label="Add ENZO to your home screen"><button type="button" class="ico x" data-close aria-label="Close">${I.close}</button><h2 class="h">Add ENZO to your home screen</h2><ol><li>Tap the Share button at the bottom of Safari.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. ENZO opens from your home screen like an app.</li></ol></dialog>
 <dialog class="search" id="search" aria-label="Search"><div class="wrap"><button type="button" class="ico x" data-close aria-label="Close search">${I.close}</button><label for="q">Search the shop</label><input id="q" type="search" placeholder="Colour, fabric or code, e.g. navy" autocomplete="off"><ul class="chips">${links([['Shop all', '/collections/all/'], ...qualities.map(q => [q.name, q.url])])}</ul><div id="results" aria-live="polite"></div></div></dialog>
 <dialog class="drawer right" id="bag" aria-label="Bag"><button type="button" class="ico x" data-close aria-label="Close bag">${I.close}</button><h2 class="h">Your bag</h2><div data-bag></div><a class="btn" href="/bag/" data-bag-go hidden>Continue to reserve</a></dialog>
+<dialog class="drawer right qv" id="qv" aria-label="Choose a colour and length" data-src="/shades.json?v=${V}"><button type="button" class="ico x" data-close aria-label="Close">${I.close}</button><div data-qv-body></div></dialog>
 </body>
 </html>`);
 }
@@ -244,12 +253,27 @@ const shortSpec = p => {
   const s = specOf(p), m = /(\d+)%\s*polyester,\s*(\d+)%\s*viscose/i.exec(s.blend || '');
   const blend = m ? `${m[1]}:${m[2]} PV` : /\(PV\)|polyester.?viscose/i.test(s.fibre || '') ? 'PV blend' : '';
   const width = /^(\d+)\s*inch/i.exec(s.width || '');
-  return [blend, width ? `${width[1]}&Prime;${/more|\+/i.test(s.width) ? '+' : ''} wide` : '', `${p.length_m || 4} m`].filter(Boolean).join(' · ');
+  return [blend, width ? `${width[1]}&Prime;${/more|\+/i.test(s.width) ? '+' : ''} wide` : '', MO ? '' : `${p.length_m || 4} m`].filter(Boolean).join(' · ');
 };
 const badge = (p, extra = '') => `<span class="badge${extra}${p.status === 'available' ? ' ok' : ''}" data-status="${p.slug}" data-ok="${okLabel(p)}">${p.status === 'available' ? okLabel(p) : label[p.status]}</span>`;
+const inStockFirst = items => [...items].sort((a, b) => (b.status === 'available') - (a.status === 'available'));   // keeps the admin panel's order within each half
+const suitLine = p => MO ? `<span class="len"><span data-suit="${p.slug}">${money(priceFor(p, CUTS[0]))}</span> for ${CUTS[0]} m, or your own length</span>` : '';
+const tailLine = p => BSP_ON && p.status === 'available' ? '<span class="tl">Unstitched or tailored to you</span>' : '';
+const sizes = '(min-width:900px) 25vw, 50vw';
+// The button opens the quick view (colour, length, add to bag); without JavaScript it is a plain link to the product page.
+const cta = (p, words, quick) => `<a class="cta" href="/products/${p.slug}/"${quick ? ` data-qv="${p.slug}"` : ''}><span>${words}</span><span class="sr-only">: ${esc(p.group ? p.article : p.title)}</span></a>`;
+// Swatches on a card: hover shows a colour, a tap or click keeps it. The readout names the colour shown.
+const swatches = p => `<div class="cs"><p class="cs-l"><b data-sw-name aria-live="polite">${esc(p.colour)}</b><span data-sw-st>${p.group.length} ${p.group.length === 1 ? 'colour' : 'colours'}</span></p><div class="cs-r" role="group" aria-label="${esc(p.article)} colours">${inStockFirst(p.group).map(x => `<button type="button" data-sw="${x.slug}" data-name="${esc(x.colour)}" data-img="${esc(x.images[0].small || x.images[0].src)}" data-st="${x.status}" data-per="${money(unitPrice(x))}" data-four="${money(priceFor(x, CUTS[0]))}" aria-pressed="${x.slug === p.slug}" aria-label="${esc(x.colour)}"><i style="background:${x.colour_hex}"></i></button>`).join('')}</div></div>`;
 // A card for a whole article says "In stock" while any colour is; sold-out is a matter for each colour, shown once it is chosen.
-const groupCard = (p, eager) => `<li class="card"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.article} fabric in ${p.colour}`, { eager, sizes: '(min-width:900px) 25vw, 50vw' })}${p.status === 'available' ? `<span class="badge ok">${okLabel(p)}</span>` : ''}</span><span class="t">${esc(p.article)}</span><span class="sp">${shortSpec(p)}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span><span class="c dots">${p.group.map(x => `<i style="background:${x.colour_hex}"></i>`).join('')}<span>${p.group.length} ${p.group.length === 1 ? 'colour' : 'colours'}</span></span>${BSP_ON && p.status === 'available' ? '<span class="tl">Unstitched or tailored to you</span>' : ''}<span class="cta">Choose a colour</span></a></li>`;
-const card = (p, eager) => p.group ? groupCard(p, eager) : `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager, sizes: '(min-width:900px) 25vw, 50vw' })}${p.images[1] ? img(p.images[1], '', { cls: 'alt', sizes: '(min-width:900px) 25vw, 50vw' }) : ''}${badge(p)}</span><span class="t">${esc(p.title)}</span><span class="sp">${shortSpec(p)}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span><span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span>${BSP_ON && p.status === 'available' ? '<span class="tl">Unstitched or tailored to you</span>' : ''}<span class="cta">${p.status === 'available' ? 'View &amp; reserve' : 'View details'}</span></a></li>`;
+const groupCard = (p, eager, quick) => `<li class="card${p.status === 'available' ? '' : ' off'}${p.group.every(x => x.status === 'sold') ? ' sold' : ''}" data-card data-article="${esc(p.article)}"><a class="card-a" href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.article} fabric in ${p.colour}`, { eager, sizes })}${p.status === 'available' ? `<span class="badge ok">${okLabel(p)}</span>` : `<span class="badge">${label[p.status]}</span>`}</span><span class="t">${esc(p.article)}</span><span class="sp">${shortSpec(p)}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span>${suitLine(p)}${tailLine(p)}</a>${swatches(p)}${cta(p, p.status === 'available' ? 'Choose a colour' : 'See the colours', quick)}</li>`;
+const card = (p, eager, quick = true) => p.group ? groupCard(p, eager, quick) : `<li class="card${p.status === 'available' ? '' : ' off'}${p.status === 'sold' ? ' sold' : ''}"><a class="card-a" href="/products/${p.slug}/"><span class="pic">${img(p.images[0], `${p.title}, ${p.quality} fabric`, { eager, sizes })}${p.images[1] ? img(p.images[1], '', { cls: 'alt', sizes }) : ''}${badge(p)}</span><span class="t">${esc(p.title)}</span><span class="sp">${shortSpec(p)}</span><span class="p"><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span>${suitLine(p)}<span class="c"><i style="background:${p.colour_hex}"></i>${esc(p.colour)}</span>${tailLine(p)}</a>${cta(p, p.status === 'available' ? 'Shop now' : 'View details', quick && p.status === 'available')}</li>`;
+// Home page rows are always filled: the article's own card, then its next shades one by one, in-stock shades first.
+const rowCards = (items, slots) => {
+  const all = inStockFirst(items), lead = listed(all);
+  if (lead.length >= slots) return lead.slice(0, slots);
+  if (all.length <= slots) return all;   // few enough to show each shade once
+  return lead.concat(all.filter(p => !lead.some(l => l.slug === p.slug)).slice(0, slots - lead.length));
+};
 
 /* ---------- bespoke tailoring on a product page ---------- */
 // Every piece that can be reserved can also be stitched to the customer's measurements (ENZO Bespoke). The customer picks
@@ -296,37 +320,49 @@ const slidePic = (s, i) => {
 const many = slides.length > 1;
 const carousel = !slides.length ? '' : `<!-- SECTION: hero carousel (swipe, arrows, dots, autoplay; shop.js [data-carousel]) -->
 <section class="hc"${many ? ' data-carousel aria-roledescription="carousel"' : ''} aria-label="Featured fabric"><div class="hc-track" tabindex="-1">${slides.map((s, i) => `<div class="hc-s hc-${s.tone}"${many ? ` role="group" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}"` : ''}${i ? ' inert' : ''}>
-<div class="hc-t">${s.k ? `<p class="hc-k">${s.k}</p>` : ''}<h2 class="hc-h">${s.h}</h2>${s.p ? `<p class="hc-p">${s.p}</p>` : ''}${s.cta ? `<a class="btn hc-b" href="${s.href}"${s.ext ? ' target="_blank" rel="noopener"' : ''}>${s.cta}</a>` : ''}</div>
+<div class="hc-t">${s.k ? `<p class="hc-k">${s.k}</p>` : ''}<h2 class="hc-h">${s.h}</h2>${s.p ? `<p class="hc-p">${s.p}</p>` : ''}${s.ext && s.cta ? `<div class="hc-2"><a class="btn hc-b" href="/collections/all/">Shop fabric in stock</a><a class="hc-ask" href="${s.href}" target="_blank" rel="noopener">${s.cta}</a></div>` : s.cta ? `<a class="btn hc-b" href="${s.href}">${s.cta}</a>` : ''}</div>
 <div class="hc-m">${slidePic(s, i)}</div></div>`).join('')}</div>
 ${many ? `<div class="hc-c"><button type="button" class="hc-a" data-prev aria-label="Previous slide">&#8249;</button><div class="hc-d">${slides.map((s, i) => `<button type="button" data-go-slide="${i}" aria-label="Show slide ${i + 1}"${i ? '' : ' aria-current="true"'}></button>`).join('')}</div><button type="button" class="hc-a" data-next aria-label="Next slide">&#8250;</button><button type="button" class="hc-a hc-pp" data-pause aria-label="Pause slides">&#10074;&#10074;</button></div>` : ''}</section>`;
 const tiles = [
   featured && { t: featured.name, s: 'Matte 90:10 PV' + (restockedNow ? ' · Restocked' : ''), href: featured.url, img: '/img/tiles/ayrish.webp', alt: 'A fold of matte navy fabric' },
   pvQ && { t: `${pvQ.name} suiting`, s: 'Textured weaves · Made by ENZO', href: pvQ.url, img: '/img/tiles/pv-blend.webp', alt: 'Close-up of textured charcoal suiting fabric' },
-  { t: 'Wash &amp; Wear', s: '196-thread · Ask for shades', href: esc(wa('Hi ENZO, I would like to see your 196-thread wash & wear shades.')), ext: true, img: '/img/tiles/wash-wear.webp', alt: 'A stack of folded wash and wear fabric in light shades' },
+  // not in the online catalogue, so it is an enquiry, not a "Shop now"; it drops out by itself once a Wash & Wear quality is added in the admin
+  !qualities.some(q => /wash/i.test(q.name)) && { t: 'Wash &amp; Wear', s: '196-thread · Ask for shades', href: esc(wa('Hi ENZO, I would like to see your 196-thread wash & wear shades.')), ext: true, img: '/img/tiles/wash-wear.webp', alt: 'A stack of folded wash and wear fabric in light shades' },
   { t: 'All fabric', s: `${products.length} colours · ${qualities.length} qualities`, href: '/collections/all/', img: '/img/tiles/all-fabric.webp', alt: 'Folded black, navy and olive fabric tied in kraft paper' }
-].filter(Boolean);
-const qRow = (q, title, intro) => `<section class="wrap sec coll"><div class="sec-h"><div><h2 class="h">${title}</h2>${intro ? `<p class="sec-intro">${esc(intro)}</p>` : ''}</div><a class="t-learn" href="${q.url}">View all ${q.items.length}<span class="t-learn-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span></a></div><ul class="row">${S.film && S.film.quality === q.name ? `<li class="card film"><span class="pic">${video(S.film)}</span><span class="t">${esc(S.film.title)}</span></li>` : ''}${listed(q.items).map((p, i) => card(p, q === featured && i < 2)).join('')}</ul></section>`;
+].filter(Boolean).sort((a, b) => !!a.ext - !!b.ext);
+const chev = '<span class="t-learn-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="t-learn-arm t-learn-arm-top" d="M6 4L10 8"/><path class="t-learn-arm t-learn-arm-bot" d="M10 8L6 12"/></svg></span>';
+const qRow = (q, title, intro) => {
+  const film = S.film && S.film.quality === q.name, cards = rowCards(q.items, film ? 3 : 4), n = cards.length + (film ? 1 : 0), none = !q.items.some(p => p.status === 'available');
+  const lines = [intro, none ? 'Sold out for now. Open a colour to be told when it is back.' : ''].filter(Boolean).join(' ');
+  return `<section class="wrap sec coll"><div class="sec-h"><div><h2 class="h">${title}</h2>${lines ? `<p class="sec-intro">${esc(lines)}</p>` : ''}</div><a class="t-learn" href="${q.url}">View all ${q.items.length} colours${chev}</a></div><ul class="row n${Math.min(n, 4)}">${film ? `<li class="card film"><span class="pic">${video(S.film)}</span><span class="t">${esc(S.film.title)}</span></li>` : ''}${cards.map((p, i) => card(p, q === featured && i < 2)).join('')}</ul></section>`;
+};
+// one chip per shade: to its own page when several fabrics come in it, otherwise straight to the fabric. In-stock shades first.
+const shadeChips = [...new Set(products.map(p => p.colour))].map(c => {
+  const items = inStockFirst(products.filter(p => p.colour === c)), pg = colours.find(x => x.colour === c);
+  return { colour: c, hex: items[0].colour_hex, left: items.filter(p => p.status === 'available').length, url: pg ? pg.url : `/products/${items[0].slug}/` };
+}).sort((a, b) => !!b.left - !!a.left);
 const lowest = money(Math.min(...products.map(unitPrice))) + aMetre;
 page({
-  url: '/', title: "Men's Unstitched Fabric Online, Lahore | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${lowest} a piece. Reserve on WhatsApp, pay by ${payBy}.`,
+  url: '/', title: "Men's Unstitched Fabric Online, Lahore | ENZO Textiles", desc: `Buy men's unstitched fabric online in Pakistan. From ${lowest}${MO ? '' : ' a piece'}. Reserve on WhatsApp, pay by ${payBy}.`,
   schema: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ENZO Textiles Shop', url: S.site + '/' }],
   preload: !slides.length ? '' : slides[0].img ? (slides[0].img_m ? `<link rel="preload" as="image" href="${slides[0].img_m}" media="(max-width: 899px)"><link rel="preload" as="image" href="${slides[0].img}" media="(min-width: 900px)">` : `<link rel="preload" as="image" href="${slides[0].img}">`) : `<link rel="preload" as="image" href="${slides[0].src}-840.webp" imagesrcset="${slides[0].src}-840.webp 840w, ${slides[0].src}.webp 1400w" imagesizes="(min-width:900px) 58vw, 100vw">`,
   body: `${carousel}
 <!-- SECTION: intro (the page's one h1) -->
 <section class="hi"><div class="wrap hi-g"><div><h1 class="hi-h">Men&rsquo;s unstitched fabric, sold by the ${MO ? 'metre' : 'whole piece'}.</h1>
-<p class="hi-p">Shalwar kameez fabric from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest} a piece. Reserve online, we confirm the piece is yours, then you pay by ${payBy}.</p></div>
+<p class="hi-p">Shalwar kameez fabric from <a href="/mens-unstitched-fabric-lahore/">ENZO Textiles, Lahore</a>, from ${lowest}${MO ? '' : ' a piece'}. Reserve online, we confirm the ${MO ? 'fabric' : 'piece'} is yours, then you pay by ${payBy}.</p></div>
 <ul class="hi-f"><li><b>${products.filter(p => p.status === 'available').length}</b>colours in stock</li>${MO ? '<li><b>By the metre</b>cut to the length you need</li>' : `<li><b>${[...new Set(products.map(p => p.length_m || 4))].map(n => n + ' m').join(' / ')}</b>a piece, unstitched</li><li><b>1</b>buyer per piece</li>`}</ul></div></section>
 <!-- SECTION: featured restocked fabric -->
 ${featured ? qRow(featured, `${restockedNow ? 'Restocked: ' : ''}${esc(featured.name)}`, about(featured.name).intro) : ''}
 <!-- SECTION: fabric categories -->
-<section class="wrap sec cats" aria-labelledby="cats-h"><div class="sec-h"><h2 class="h" id="cats-h">Shop by fabric</h2></div><ul class="grid4 tiles">${tiles.map(t => `<li class="tile"><a href="${t.href}"${t.ext ? ' target="_blank" rel="noopener"' : ''}><span class="pic"><img src="${t.img}" alt="${esc(t.alt)}" width="800" height="1000" loading="lazy" decoding="async"></span><span class="t">${t.t}</span><span class="sp">${t.s}</span><span class="cta">${t.ext ? 'Ask on WhatsApp' : 'Shop now'}</span></a></li>`).join('')}</ul></section>
+<section class="wrap sec cats" aria-labelledby="cats-h"><div class="sec-h"><h2 class="h" id="cats-h">Shop by fabric</h2></div><ul class="grid4 tiles">${tiles.map(t => `<li class="tile"><a href="${t.href}"${t.ext ? ' target="_blank" rel="noopener"' : ''}><span class="pic"><img src="${t.img}" alt="${esc(t.alt)}" width="800" height="1000" loading="lazy" decoding="async"></span><span class="t">${t.t}</span><span class="sp">${t.s}</span><span class="${t.ext ? 'ask' : 'cta'}">${t.ext ? 'Ask on WhatsApp' : 'Shop now'}</span></a></li>`).join('')}</ul></section>
 <!-- SECTION: other qualities -->
-${qualities.filter(q => q !== featured).map(q => qRow(q, esc(q.name), about(q.name).intro)).join('')}
+${[...qualities.filter(q => q !== featured)].sort((a, b) => b.items.some(p => p.status === 'available') - a.items.some(p => p.status === 'available')).map(q => qRow(q, esc(q.name), about(q.name).intro)).join('')}
 <!-- SECTION: mill guarantee bar -->
 <section class="trust" aria-label="The ENZO mill guarantee"><ul class="wrap trust-g"><li><b>Made by ENZO</b>Our PV blend suiting is made from yarn to finish by ENZO Textiles, Lahore.</li><li><b>Direct mill pricing</b>Finished from our own greige and sold direct to you.</li><li><b>${MO ? 'Cut to your length' : 'One piece, one buyer'}</b>We confirm on WhatsApp that the ${MO ? 'fabric' : 'piece'} is yours before you pay, then hold it for ${S.hold_hours} hours.</li><li><b>Delivery across Pakistan</b>Pay by ${payBy}, then we arrange delivery or pickup.</li></ul></section>
 <!-- SECTION: how it works -->
-<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>Pick your piece and send the request on WhatsApp.</li><li><b>Pay by ${payBy}</b>We confirm the piece is yours, then you transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>
-${colours.length ? `<!-- SECTION: shop by colour -->\n<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="chips">${links(colours.map(c => [c.name, c.url]))}</ul></section>` : ''}
+<section class="how"><div class="wrap"><h2 class="h">How it works</h2><ol><li><b>Reserve</b>${MO ? `Pick a colour and a length (${CUT_WORDS} or your own), then send the request on WhatsApp. It carries your reference, article code, shade, metres and total.` : 'Pick your piece and send the request on WhatsApp.'}</li><li><b>Pay by ${payBy}</b>We confirm the ${MO ? 'fabric' : 'piece'} is yours and hold it for ${S.hold_hours} hours. You transfer and send the screenshot.</li><li><b>Receive</b>We arrange delivery or pickup once payment is confirmed.</li></ol></div></section>
+<!-- SECTION: shop by colour -->
+<section class="wrap sec"><h2 class="h">Shop by colour</h2><ul class="shades">${shadeChips.map(c => `<li${c.left ? '' : ' class="none"'}><a href="${c.url}"><i style="background:${c.hex}"></i><span><b>${esc(c.colour)}</b>${c.left ? `${c.left} ${c.left === 1 ? 'fabric' : 'fabrics'}` : 'Sold out'}</span></a></li>`).join('')}</ul></section>
 <!-- SECTION: questions -->
 ${faqHtml}`
 });
@@ -355,7 +391,7 @@ ${faqHtml}`
     body: `<!-- SECTION: intro -->
 <section class="wrap sec">${crumbs([['Shop', '/'], ['Lahore', url]])}<h1 class="h big-h">Men's unstitched fabric in Lahore</h1>
 <p class="intro">Shalwar kameez and suiting fabric from ENZO Textiles, a Lahore textile business since 1996. We finish it from our own greige and sell it direct, ${MO ? 'by the metre' : 'by the whole 4 m piece'}, from ${lowest}.</p>
-<p class="lq-a"><a class="btn" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent('Hi ENZO, I am in Lahore and would like to see your fabric.')}">Ask on WhatsApp</a></p></section>
+<p class="lq-a"><a class="btn" href="/collections/all/">Shop now</a><a class="btn ghost" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent('Hi ENZO, I am in Lahore and would like to see your fabric.')}">Ask on WhatsApp</a></p></section>
 <!-- SECTION: in stock now -->
 <section class="wrap sec"><div class="sec-h"><div><h2 class="h">In stock now</h2><p class="sec-intro">${MO ? `${inStock.length} ${inStock.length === 1 ? 'colour' : 'colours'}, sold by the metre.` : `${inStock.length} pieces, each sold whole to one buyer.`}</p></div><a class="t-learn" href="/collections/all/">Shop all</a></div><ul class="grid4">${listed(inStock).map(p => card(p)).join('')}</ul></section>
 <!-- SECTION: ordering in Lahore -->
@@ -384,10 +420,10 @@ products.forEach(p => {
 <p>${esc(p.description)}</p>${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
 ${isOne(p) ? `<p class="sw-l">Colour: <b>${esc(p.colour)}</b> <span class="badge in${p.status === 'sold' ? ' so' : ''}" data-status="${p.slug}">${label[p.status]}</span></p>` : ''}${same.length > 1 ? `<ul class="sw" aria-label="Colours">${same.map(x => `<li><a href="/products/${x.slug}/" style="background:${x.colour_hex}"${x === p ? ' aria-current="page"' : ''} title="${esc(x.colour)}"><span>${esc(x.colour)}</span></a></li>`).join('')}</ul>` : ''}
 <dl>${rows.map(([a, b]) => `<div><dt>${a}</dt><dd${a === 'In stock' ? ' data-pieces' : ''}>${a === 'Colour' && colours.some(c => c.colour === b) ? `<a href="${colours.find(c => c.colour === b).url}">${esc(b)}</a>` : esc(b)}</dd></div>`).join('')}</dl>${care.length ? `<div class="care"><h2>Care</h2><ul>${care.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
-${makeOptions(p)}<div class="buy-go"><button type="button" class="btn" data-add="${p.slug}" data-go="piece"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Add to bag' : label[p.status]}</button>${BSP_ON && p.status === 'available' ? ['standard', 'designer'].map(k => `<a class="btn" data-go="${k}" data-bsp="${p.slug}" href="/account/#bespoke/new_${p.slug}_${k}">${k === 'designer' ? 'Continue to design and measurements' : 'Continue to measurements'}</a>`).join('') : ''}</div>
+${makeOptions(p)}<div class="buy-go"><button type="button" class="btn" data-add="${p.slug}" data-go="piece"${p.status === 'available' ? '' : ' disabled'}>${p.status === 'available' ? 'Add to bag' : label[p.status]}</button>${BSP_ON && p.status === 'available' ? ['standard', 'designer'].map(k => `<a class="btn" data-go="${k}" data-bsp="${p.slug}" href="/account/#bespoke/new_${p.slug}_${k}">${k === 'designer' ? 'Continue to design and measurements' : 'Continue to measurements'}</a>`).join('') : ''}</div>${p.status === 'available' ? `<ul class="buy-n"><li>${HOLD_NOTE}</li><li>${SEND_NOTE}</li></ul>` : ''}
 ${p.status === 'available' ? '' : `<a class="btn notify" href="${esc(wa(`Hi ENZO, please message me when ${p.title} (${p.code}) is back in stock.`))}" target="_blank" rel="noopener">Message me when it's back</a>`}<a class="btn ghost" href="${esc(wa(`Hi ENZO, I have a question about ${p.title} (${p.code}).`))}" target="_blank" rel="noopener">Ask on WhatsApp</a>${ACCOUNTS ? `<p class="save-l"><a href="/account/save/?slug=${p.slug}">Save to my collection</a>${BSP_ON && p.status !== 'available' ? ` · <a href="/bespoke/">About ENZO Bespoke</a>` : BSP_ON ? ` · <a href="/bespoke/">How bespoke tailoring works</a>` : ''}</p>` : ''}
-<p class="note">Payment is by ${payBy}. We hold the piece for ${S.hold_hours} hours once we confirm it on WhatsApp. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
-<div class="sticky-buy" data-sticky="${p.slug}" hidden><span><b>${esc(p.title)}</b><span data-price="${p.slug}">${money(p.price_pkr)}</span></span><button type="button" class="btn" data-sticky-add>Add to bag</button></div>
+<p class="note">Payment is by ${payBy}. Colours can look slightly different on screen and between dye lots.${length ? '' : ' Ask us for the piece length before you pay.'}</p></div></section>
+<div class="sticky-buy" data-sticky="${p.slug}" hidden><span><b>${esc(p.title)}</b><span><span data-price="${p.slug}">${money(unitPrice(p))}</span>${aMetre}</span></span><button type="button" class="btn" data-sticky-add>Add to bag</button></div>
 <section class="wrap sec"><div class="sec-h"><h2 class="h">More fabric</h2><a href="/collections/all/">Shop all</a></div><ul class="row">${more.map(x => card(x)).join('')}</ul></section>`
   });
 });
@@ -443,12 +479,17 @@ ${B && B.enabled === false ? '<p class="note">Bespoke orders are paused for now.
 <section class="wrap sec bsp">${B && B.enabled === false ? '' : `<h2 class="h">Two ways to have it made</h2><div class="pk2">${pk('standard', 'Standard custom tailoring', 'Package A')}${pk('designer', 'Designer custom tailoring', 'Package B')}</div>`}
 <ol class="bsp-steps">${steps.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ol>
 <p class="note">Your measurements are private to your account. Each order keeps its own copy, so it is stitched exactly as you sent it.</p></section>
-${B && B.enabled === false ? '' : `<section class="wrap sec" id="tailor"><div class="sec-h"><div><h2 class="h">Choose a fabric to tailor</h2><p class="sec-intro">Every piece in stock can be stitched. Open one and choose Standard or Designer tailoring.</p></div></div><ul class="grid4">${listed(products.filter(p => p.status === 'available')).map((p, i) => card(p, i < 2)).join('')}</ul></section>`}`
+${B && B.enabled === false ? '' : `<section class="wrap sec" id="tailor"><div class="sec-h"><div><h2 class="h">Choose a fabric to tailor</h2><p class="sec-intro">Every piece in stock can be stitched. Open one and choose Standard or Designer tailoring.</p></div></div><ul class="grid4">${listed(products.filter(p => p.status === 'available')).map((p, i) => card(p, i < 2, false)).join('')}</ul></section>`}`
   });
 }
 
 /* ---------- data and search-engine files ---------- */
 out('/products.json', JSON.stringify(products.map(p => ({ slug: p.slug, code: p.code, title: p.title, quality: p.quality, colour: p.colour, price: p.price_pkr, status: p.status, image: p.images[0].small || p.images[0].src }))));
+// what the quick view needs besides live stock (which always comes from /api/stock): colours, photos, lengths and notes
+out('/shades.json', JSON.stringify({
+  cuts: CUTS, hold: HOLD_NOTE, send: SEND_NOTE, wa: S.whatsapp, tailor: BSP_ON ? (BSP ? Math.min(Number(BSP.standard_price) || 0, Number(BSP.designer_price) || 0) : 0) : null,
+  shades: products.map(p => ({ slug: p.slug, group: isOne(p) ? p.article : '', name: isOne(p) ? p.article : p.title, colour: p.colour, hex: p.colour_hex, spec: shortSpec(p), len: Number(p.length_m) || 4, drawn: p.images[0].src.endsWith('/weave.svg'), pair: !/velvet|pure wool/i.test(`${p.quality} ${p.article || ''} ${p.title}`) }))
+}));
 out('/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${pages.map(u => `<url><loc>${u.url}</loc>${u.photos.map(i => `<image:image><image:loc>${i}</image:loc></image:image>`).join('')}</url>`).join('\n')}\n</urlset>\n`);
 // Google Merchant Center feed (see scripts/merchant-feed.js)
 const merchant = require('./merchant-feed').merchantFeed(products, S, specOf);

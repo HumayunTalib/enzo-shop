@@ -44,6 +44,15 @@ const base = 'http://127.0.0.1:4173', shots = process.argv[2];
     if (shots) await p.screenshot({ path: path.join(shots, 'done-390.png'), fullPage: true });
     console.log('reservation ok');
 
+    // Home page: rows are filled, a swatch names and keeps its colour, and the button opens the quick view on that colour.
+    await p.goto(base + '/');
+    for (const n of await p.$$eval('.coll .row', l => l.map(r => [...r.children].filter(c => c.offsetParent).length))) assert(n >= 3, 'a home page row has only ' + n + ' cards');
+    const card = p.locator('.card[data-card]').first(), sw = card.locator('[data-sw]').nth(1), name = await sw.getAttribute('data-name');
+    await sw.click(); assert.strictEqual(await card.locator('[data-sw-name]').textContent(), name);
+    await card.locator('[data-qv]').click(); await p.waitForSelector('#qv[open]');
+    assert((await p.textContent('#qv .sw-l')).includes(name)); await p.click('[data-qv-add=""]'); await p.waitForSelector('#bag .line');
+    assert(!/twira/i.test(await p.content())); console.log('home cards and quick view ok');
+
     // A piece that sells while it is in someone's bag must drop out.
     await p.route('**/products.json', async r => { const j = await (await r.fetch()).json(); j.find(x => x.slug === 'moses-navy').status = 'sold'; r.fulfill({ json: j }); });
     await p.evaluate(() => localStorage.setItem('enzo_bag', '["moses-navy"]'));
