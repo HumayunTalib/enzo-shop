@@ -1,5 +1,5 @@
 {
-  "_how": "How the shop groups its fabric. Every fabric is a Poly-Viscose (PV) Blend, so collections never split by fibre. Each article belongs to exactly one collection. 'card' is the short line under the title on product cards. 'season' stays null until the owner confirms it (Year-Round, Summer or Winter); the By Season page and its menu link appear only once at least one article has a season. 'shades' puts each colour name in one shade family; a colour not listed is placed by its colour code. An article not listed here gets a collection named after its quality, as before. 'image' is the picture on the collection's tile; without one the tile shows the first shade.",
+  "_how": "How the shop groups its fabric. Every fabric is a Poly-Viscose (PV) Blend, so collections never split by fibre. Each article belongs to exactly one collection. 'card' is the short line under the title on product cards. 'season' is Four Season, Summer or Winter (owner, Jan 1 2027), or null; the By Season page and its menu link appear only once at least one article has a season. 'shades' puts each colour name in one shade family; a colour not listed is placed by its colour code. An article not listed here gets a collection named after its quality, as before. 'image' is the picture on the collection's tile; without one the tile shows the first shade.",
   "composition": "Poly-Viscose (PV) Blend",
   "collections": [
     {
@@ -13,7 +13,7 @@
       "replaces": [
         "/collections/pv-blend/"
       ],
-      "season": null,
+      "season": "Summer",
       "image": "/images/products/moses-teal/2.webp",
       "image_alt": "Close-up of Moses fabric in teal"
     },
@@ -28,7 +28,7 @@
       "replaces": [
         "/collections/ayrish/"
       ],
-      "season": null,
+      "season": "Winter",
       "image": "/img/tiles/ayrish.webp",
       "image_alt": "A fold of matte navy fabric"
     },
@@ -43,7 +43,7 @@
       "replaces": [
         "/collections/f16/"
       ],
-      "season": null
+      "season": "Four Season"
     }
   ],
   "shades": {

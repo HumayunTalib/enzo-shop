@@ -23,7 +23,7 @@ If a value is missing or wrong, the build stops and the live shop stays as it wa
 Every fabric is a Poly-Viscose (PV) Blend, so the shop groups fabric by line, not by fibre. [data/taxonomy.json](data/taxonomy.json) names each collection (Signature, Matte, Core), the articles in it, the short line on its product cards, its intro and its tile picture. It also puts each colour in a shade family (Neutrals, Earth Tones, Deep Hues) for the By Shade page.
 
 - A new article that is not in a collection gets its own collection, named after its quality.
-- Seasons: set `"season"` on a collection to `"Year-Round"`, `"Summer"` or `"Winter"`. The By Season page and its menu link appear once one collection has a season.
+- Seasons: each collection has a `"season"`: `"Four Season"`, `"Summer"` or `"Winter"` (Core, Signature and Matte, set Jan 1 2027). The By Season page and its menu link show while at least one collection has a season.
 - Old collection addresses (`/collections/ayrish/`, `/collections/pv-blend/`, `/collections/f16/`) forward to the new ones.
 
 ## Add photos

@@ -155,7 +155,7 @@ const video = (v, cls = '') => `<video${cls ? ` class="${cls}"` : ''} src="${esc
 const TAX = fs.existsSync(at('data', 'taxonomy.json')) ? readJson('taxonomy.json') : {};
 const COMP = TAX.composition || 'Poly-Viscose (PV) Blend';
 const TIERS = (TAX.collections || []).filter(t => t && t.name && /^[a-z0-9-]+$/.test(t.slug || '') && Array.isArray(t.articles));
-const SEASON_NAMES = ['Year-Round', 'Summer', 'Winter'];
+const SEASON_NAMES = ['Four Season', 'Summer', 'Winter'];
 const tierOf = p => TIERS.find(t => t.articles.includes(p.article)) || { name: p.quality, slug: slugify(p.quality), card: '', intro: '', replaces: [], season: null };
 const tierRank = slug => { const i = TIERS.findIndex(t => t.slug === slug); return i < 0 ? 99 : i; };
 products.forEach(p => { p.collection = tierOf(p).name; });
@@ -432,10 +432,10 @@ page({
 qualities.forEach(q => page({
   url: q.url, title: `${q.name} Collection: ${COMP} Men's Unstitched Fabric`, desc: `${introOf(q)} ${from(q.items)}`,
   schema: [crumbLd([['Shop', '/'], ['Collections', '/collections/'], [q.name, q.url]]), listLd(q.items)],
-  body: `<section class="wrap sec">${head([['Shop', '/'], ['Collections', '/collections/'], [q.name, q.url]], COMP, q.name, introOf(q), q.items.length)}${filterChips(q.url)}${grid(inStockFirst(q.items), { eager: 2 })}</section>${faqHtml}`
+  body: `<section class="wrap sec">${head([['Shop', '/'], ['Collections', '/collections/'], [q.name, q.url]], q.season ? `${COMP} · ${q.season}` : COMP, q.name, introOf(q), q.items.length)}${filterChips(q.url)}${grid(inStockFirst(q.items), { eager: 2 })}</section>${faqHtml}`
 }));
 groupedPage({ url: '/collections/by-shade/', name: 'By Shade', title: `${COMP} Men's Fabric by Shade`, desc: `ENZO ${COMP} men's unstitched fabric by shade: ${families.map(f => f.name.toLowerCase()).join(', ')}. ${from(products)}`, intro: 'Every shade we stock, grouped into neutrals, earth tones and deeper hues.', groups: families });
-if (seasons.length) groupedPage({ url: '/collections/by-season/', name: 'By Season', title: `${COMP} Men's Fabric by Season`, desc: `ENZO ${COMP} men's unstitched fabric by season. ${from(seasons.flatMap(s => s.items))}`, intro: 'Our fabric grouped by the season it suits.', groups: seasons });
+if (seasons.length) groupedPage({ url: '/collections/by-season/', name: 'By Season', title: `${COMP} Men's Fabric by Season`, desc: `ENZO ${COMP} men's unstitched fabric by season. ${from(seasons.flatMap(s => s.items))}`, intro: `Our fabric grouped by the season it suits: ${qualities.filter(q => q.season).map(q => `${q.name} for ${q.season === 'Four Season' ? 'all four seasons' : q.season.toLowerCase()}`).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`, groups: seasons });
 colours.forEach(c => page({
   url: c.url, title: about(c.name).title, desc: `${about(c.name).intro} ${from(c.items)}`,
   schema: [crumbLd([['Shop', '/'], ['By Shade', '/collections/by-shade/'], [c.colour, c.url]]), listLd(c.items)],
