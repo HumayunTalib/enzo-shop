@@ -735,9 +735,9 @@ body { background: var(--bg); color: var(--ink); }
 @media (min-width: 900px) { .grid4.tiles { gap: 40px 24px; } }
 
 /* ================= quiet menu, PV collections and an aligned product grid (Dec 30 2026) ================= */
-/* top bar: on phones menu, logo, icons; from 900 px logo, four or five words in one row, then search, account and bag */
+/* top bar: on phones and tablets menu, logo, icons; from 1000 px logo, four or five words in one row, then search, account and bag */
 .nav { display: none; }
-@media (min-width: 900px) {
+@media (min-width: 1000px) {
   .top { grid-template-columns: auto minmax(0, 1fr) auto; gap: 32px; height: 76px; padding: 0 32px; }
   .menu-b { display: none; }
   .logo { justify-self: start; }
@@ -747,7 +747,7 @@ body { background: var(--bg); color: var(--ink); }
   .nav a:hover, .nav a[aria-current="page"] { text-decoration-color: currentColor; }
   .top-r { gap: 4px; }
 }
-@media (display-mode: standalone) and (min-width: 900px) { .top { height: calc(76px + env(safe-area-inset-top)); } }
+@media (display-mode: standalone) and (min-width: 1000px) { .top { height: calc(76px + env(safe-area-inset-top)); } }
 
 /* product grid: 2 columns on phones, 3 from 700 px, 4 from 1200 px. The build hides extra cards (x2, x3, x4) and adds quiet
    panels, so every row is full. Each card is a subgrid of four rows (photo, title, PV line, price), so titles, PV lines and
